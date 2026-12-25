@@ -310,11 +310,9 @@ mod tests {
             ..settings
         })
         .unwrap();
-        assert!(
-            controlled.chunks_exact(ROW_SIZE).all(|row| {
-                row.iter().all(|value| value.is_finite()) && row[3].abs() <= settings.output_limit
-            })
-        );
+        assert!(controlled.chunks_exact(ROW_SIZE).all(|row| {
+            row.iter().all(|value| value.is_finite()) && row[3].abs() <= settings.output_limit
+        }));
     }
 
     #[test]
