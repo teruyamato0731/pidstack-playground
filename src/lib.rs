@@ -1,4 +1,4 @@
-//! A first-order, sampled-data plant driven by the published pidstack controller.
+//! Sampled-data plants driven by the published pidstack controller.
 //! This simulation is educational and is not a physical actuator interface.
 
 use pidstack::{AntiWindup, Controller, ControllerConfig, PidConfig, Range};
@@ -8,6 +8,14 @@ const DT: f64 = 0.02;
 const STEPS: usize = 500;
 const DISTURBANCE_STEP: usize = 250;
 const ROW_SIZE: usize = 4;
+
+/// Supported unit-static-gain educational plant models.
+#[wasm_bindgen]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PlantModel {
+    FirstOrder,
+    SecondOrder,
+}
 
 /// Numeric settings for the browser simulation.
 #[wasm_bindgen]
@@ -19,7 +27,10 @@ pub struct Settings {
     pub tau_d: f64,
     pub target: f64,
     pub output_limit: f64,
+    pub plant_model: PlantModel,
     pub plant_tau: f64,
+    pub plant_omega: f64,
+    pub plant_damping: f64,
     pub disturbance: f64,
     pub anti_windup: bool,
     pub derivative_on_measurement: bool,
@@ -34,7 +45,10 @@ impl Default for Settings {
             tau_d: 0.05,
             target: 1.0,
             output_limit: 2.0,
+            plant_model: PlantModel::FirstOrder,
             plant_tau: 1.0,
+            plant_omega: 2.0,
+            plant_damping: 0.3,
             disturbance: 0.0,
             anti_windup: true,
             derivative_on_measurement: true,
@@ -60,6 +74,8 @@ impl Settings {
             (self.target, -5.0, 5.0),
             (self.output_limit, 0.05, 20.0),
             (self.plant_tau, 0.05, 5.0),
+            (self.plant_omega, 0.25, 12.0),
+            (self.plant_damping, 0.0, 2.0),
             (self.disturbance, -5.0, 5.0),
         ];
         if ranges
@@ -70,6 +86,47 @@ impl Settings {
         } else {
             Err("Invalid simulation settings: choose finite values within the displayed ranges.")
         }
+    }
+}
+
+/// Exact zero-order-hold state transition for
+/// y'' + 2*zeta*omega*y' + omega^2*y = omega^2*input.
+/// Advance the displacement relative to the constant input and its velocity.
+struct SecondOrderStep {
+    a: f64,
+    b: f64,
+    c: f64,
+    d: f64,
+}
+
+impl SecondOrderStep {
+    fn new(omega: f64, zeta: f64) -> Self {
+        let alpha = zeta * omega;
+        let discriminant = omega * omega * (zeta * zeta - 1.0);
+        let (cosine, sine_over_root) = if discriminant > 0.0 {
+            let root = discriminant.sqrt();
+            ((root * DT).cosh(), (root * DT).sinh() / root)
+        } else if discriminant < 0.0 {
+            let root = (-discriminant).sqrt();
+            ((root * DT).cos(), (root * DT).sin() / root)
+        } else {
+            (1.0, DT)
+        };
+        let decay = (-alpha * DT).exp();
+        Self {
+            a: decay * (cosine + alpha * sine_over_root),
+            b: decay * sine_over_root,
+            c: -decay * omega * omega * sine_over_root,
+            d: decay * (cosine - alpha * sine_over_root),
+        }
+    }
+
+    fn advance(&self, position: f64, velocity: f64, input: f64) -> (f64, f64) {
+        let displacement = position - input;
+        (
+            input + self.a * displacement + self.b * velocity,
+            self.c * displacement + self.d * velocity,
+        )
     }
 }
 
@@ -106,9 +163,11 @@ pub fn simulate_response(settings: Settings) -> Result<Vec<f64>, &'static str> {
 
     controller.reset(0.0, 0.0, 0.0);
     controller.set_target(settings.target);
-    // Exact zero-order-hold solution of tau * dy/dt + y = u + d.
+    // Exact zero-order-hold transitions for both plants.
     let alpha = -(-DT / settings.plant_tau).exp_m1();
+    let second = SecondOrderStep::new(settings.plant_omega, settings.plant_damping);
     let mut y = 0.0;
+    let mut velocity = 0.0;
     let mut samples = Vec::with_capacity((STEPS + 1) * ROW_SIZE);
     let mut command = 0.0;
     for step in 0..STEPS {
@@ -120,8 +179,13 @@ pub fn simulate_response(settings: Settings) -> Result<Vec<f64>, &'static str> {
         } else {
             0.0
         };
-        y += alpha * (command + disturbance - y);
-        if !y.is_finite() || !command.is_finite() {
+        match settings.plant_model {
+            PlantModel::FirstOrder => y += alpha * (command + disturbance - y),
+            PlantModel::SecondOrder => {
+                (y, velocity) = second.advance(y, velocity, command + disturbance);
+            }
+        }
+        if !y.is_finite() || !velocity.is_finite() || !command.is_finite() {
             return Err("The simulation exceeded the representable range.");
         }
     }
@@ -195,6 +259,63 @@ mod tests {
     }
 
     #[test]
+    fn second_order_matches_closed_form_step_response() {
+        let omega = 2.0;
+        for zeta in [0.0, 0.3, 1.0 - 1e-12, 1.0, 1.0 + 1e-12, 2.0] {
+            let transition = SecondOrderStep::new(omega, zeta);
+            let (mut position, mut velocity) = (0.0, 0.0);
+            for step in 1..=STEPS {
+                (position, velocity) = transition.advance(position, velocity, 1.0);
+                let t = step as f64 * DT;
+                let expected = if (zeta - 1.0).abs() < 1e-10 {
+                    1.0 - (1.0 + omega * t) * (-omega * t).exp()
+                } else if zeta < 1.0 {
+                    let wd = omega * (1.0 - zeta * zeta).sqrt();
+                    let a = zeta * omega;
+                    1.0 - (-a * t).exp() * ((wd * t).cos() + a / wd * (wd * t).sin())
+                } else {
+                    let root = omega * (zeta * zeta - 1.0).sqrt();
+                    let r1 = -zeta * omega + root;
+                    let r2 = -zeta * omega - root;
+                    1.0 + (r2 * (r1 * t).exp() - r1 * (r2 * t).exp()) / (r1 - r2)
+                };
+                assert!((position - expected).abs() < 1e-10);
+                assert!(velocity.is_finite());
+            }
+        }
+    }
+
+    #[test]
+    fn second_order_retains_command_limits_and_disturbance_timing() {
+        let settings = Settings {
+            plant_model: PlantModel::SecondOrder,
+            kp: 0.0,
+            ki: 0.0,
+            kd: 0.0,
+            disturbance: 1.5,
+            output_limit: 0.1,
+            ..Settings::default()
+        };
+        let data = simulate_response(settings).unwrap();
+        assert!(
+            data[..DISTURBANCE_STEP * ROW_SIZE]
+                .chunks_exact(ROW_SIZE)
+                .all(|row| row[2] == 0.0)
+        );
+        assert_eq!(data[DISTURBANCE_STEP * ROW_SIZE + 2], 0.0);
+        assert!(data[(DISTURBANCE_STEP + 1) * ROW_SIZE + 2] > 0.0);
+        let controlled = simulate_response(Settings {
+            kp: 20.0,
+            ki: 20.0,
+            ..settings
+        })
+        .unwrap();
+        assert!(controlled.chunks_exact(ROW_SIZE).all(|row| {
+            row.iter().all(|value| value.is_finite()) && row[3].abs() <= settings.output_limit
+        }));
+    }
+
+    #[test]
     fn rejects_nonfinite_or_invalid_settings() {
         for settings in [
             Settings {
@@ -203,6 +324,14 @@ mod tests {
             },
             Settings {
                 plant_tau: 0.0,
+                ..Settings::default()
+            },
+            Settings {
+                plant_omega: 0.0,
+                ..Settings::default()
+            },
+            Settings {
+                plant_damping: -0.1,
                 ..Settings::default()
             },
             Settings {
