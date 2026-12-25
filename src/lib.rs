@@ -1,0 +1,235 @@
+//! A first-order, sampled-data plant driven by the published pidstack controller.
+//! This simulation is educational and is not a physical actuator interface.
+
+use pidstack::{AntiWindup, Controller, ControllerConfig, PidConfig, Range};
+use wasm_bindgen::prelude::*;
+
+const DT: f64 = 0.02;
+const STEPS: usize = 500;
+const DISTURBANCE_STEP: usize = 250;
+const ROW_SIZE: usize = 4;
+
+/// Numeric settings for the browser simulation.
+#[wasm_bindgen]
+#[derive(Clone, Copy, Debug)]
+pub struct Settings {
+    pub kp: f64,
+    pub ki: f64,
+    pub kd: f64,
+    pub tau_d: f64,
+    pub target: f64,
+    pub output_limit: f64,
+    pub plant_tau: f64,
+    pub disturbance: f64,
+    pub anti_windup: bool,
+    pub derivative_on_measurement: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            kp: 2.0,
+            ki: 1.0,
+            kd: 0.1,
+            tau_d: 0.05,
+            target: 1.0,
+            output_limit: 2.0,
+            plant_tau: 1.0,
+            disturbance: 0.0,
+            anti_windup: true,
+            derivative_on_measurement: true,
+        }
+    }
+}
+
+#[wasm_bindgen]
+impl Settings {
+    #[wasm_bindgen(constructor)]
+    pub fn new() -> Self {
+        Self::default()
+    }
+}
+
+impl Settings {
+    fn validate(self) -> Result<(), &'static str> {
+        let ranges = [
+            (self.kp, 0.0, 20.0),
+            (self.ki, 0.0, 20.0),
+            (self.kd, 0.0, 5.0),
+            (self.tau_d, 0.0, 1.0),
+            (self.target, -5.0, 5.0),
+            (self.output_limit, 0.05, 20.0),
+            (self.plant_tau, 0.05, 5.0),
+            (self.disturbance, -5.0, 5.0),
+        ];
+        if ranges
+            .into_iter()
+            .all(|(value, min, max)| (min..=max).contains(&value))
+        {
+            Ok(())
+        } else {
+            Err("Invalid simulation settings: choose finite values within the displayed ranges.")
+        }
+    }
+}
+
+/// Time-aligned rows [time, reference, measured response, held command].
+/// Each command is held constant on the following 20 ms interval. The last
+/// row records the final state with the preceding command, without an extra PID update.
+pub fn simulate_response(settings: Settings) -> Result<Vec<f64>, &'static str> {
+    settings.validate()?;
+    let config = ControllerConfig {
+        pid: PidConfig {
+            kp: settings.kp,
+            ki: settings.ki,
+            kd: settings.kd,
+            gamma: if settings.derivative_on_measurement {
+                0.0
+            } else {
+                1.0
+            },
+            tau_d: settings.tau_d,
+            ..PidConfig::default()
+        },
+        output_bounds: Range::new(-settings.output_limit, settings.output_limit)
+            .map_err(|_| "Invalid output limit")?,
+    };
+    let anti_windup = if settings.anti_windup {
+        AntiWindup::PartialIntegration
+    } else {
+        AntiWindup::None
+    };
+    let mut controller = Controller::builder(config)
+        .anti_windup(anti_windup)
+        .build()
+        .map_err(|_| "Invalid PID configuration")?;
+
+    controller.reset(0.0, 0.0, 0.0);
+    controller.set_target(settings.target);
+    // Exact zero-order-hold solution of tau * dy/dt + y = u + d.
+    let alpha = -(-DT / settings.plant_tau).exp_m1();
+    let mut y = 0.0;
+    let mut samples = Vec::with_capacity((STEPS + 1) * ROW_SIZE);
+    let mut command = 0.0;
+    for step in 0..STEPS {
+        let t = step as f64 * DT;
+        command = controller.update(y, DT);
+        samples.extend_from_slice(&[t, settings.target, y, command]);
+        let disturbance = if step >= DISTURBANCE_STEP {
+            settings.disturbance
+        } else {
+            0.0
+        };
+        y += alpha * (command + disturbance - y);
+        if !y.is_finite() || !command.is_finite() {
+            return Err("The simulation exceeded the representable range.");
+        }
+    }
+    samples.extend_from_slice(&[STEPS as f64 * DT, settings.target, y, command]);
+    Ok(samples)
+}
+
+/// WebAssembly bridge: JavaScript receives a Float64Array of simulation rows.
+#[wasm_bindgen]
+pub fn simulate(settings: &Settings) -> Result<Vec<f64>, JsValue> {
+    simulate_response(*settings).map_err(JsValue::from_str)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn zero_gains_keep_plant_at_zero() {
+        let data = simulate_response(Settings {
+            kp: 0.0,
+            ki: 0.0,
+            kd: 0.0,
+            ..Settings::default()
+        })
+        .unwrap();
+        assert_eq!(data.len(), (STEPS + 1) * ROW_SIZE);
+        for (i, row) in data.chunks_exact(ROW_SIZE).enumerate() {
+            assert_eq!(row[0], i as f64 * DT);
+            assert_eq!(row[1], 1.0);
+            assert_eq!(row[2], 0.0);
+            assert_eq!(row[3], 0.0);
+        }
+    }
+
+    #[test]
+    fn proportional_feedback_matches_discrete_plant_solution() {
+        let data = simulate_response(Settings {
+            kp: 2.0,
+            ki: 0.0,
+            kd: 0.0,
+            output_limit: 10.0,
+            ..Settings::default()
+        })
+        .unwrap();
+        // Exact closed-loop recurrence: y[n+1] = (1 - 3*alpha)*y[n] + 2*alpha.
+        let a = 1.0 - 3.0 * (1.0 - (-DT).exp());
+        for (i, row) in data.chunks_exact(ROW_SIZE).enumerate() {
+            let expected = (2.0 / 3.0) * (1.0 - a.powi(i as i32));
+            assert!((row[2] - expected).abs() < 1e-12);
+        }
+    }
+
+    #[test]
+    fn commands_respect_bounds_and_input_disturbance_is_applied_on_time() {
+        let data = simulate_response(Settings {
+            kp: 20.0,
+            ki: 20.0,
+            output_limit: 0.1,
+            disturbance: 1.0,
+            ..Settings::default()
+        })
+        .unwrap();
+        assert!(
+            data.chunks_exact(4)
+                .all(|r| r.iter().all(|x| x.is_finite()) && r[3].abs() <= 0.1)
+        );
+        let before = data[DISTURBANCE_STEP * ROW_SIZE + 2];
+        let after = data[(DISTURBANCE_STEP + 1) * ROW_SIZE + 2];
+        assert!(after > before);
+    }
+
+    #[test]
+    fn rejects_nonfinite_or_invalid_settings() {
+        for settings in [
+            Settings {
+                kp: f64::NAN,
+                ..Settings::default()
+            },
+            Settings {
+                plant_tau: 0.0,
+                ..Settings::default()
+            },
+            Settings {
+                output_limit: -1.0,
+                ..Settings::default()
+            },
+        ] {
+            assert!(simulate_response(settings).is_err());
+        }
+    }
+
+    #[test]
+    fn anti_windup_changes_saturated_integral_response() {
+        let settings = Settings {
+            kp: 3.0,
+            ki: 5.0,
+            kd: 0.0,
+            output_limit: 0.7,
+            disturbance: 0.7,
+            ..Settings::default()
+        };
+        let protected = simulate_response(settings).unwrap();
+        let unprotected = simulate_response(Settings {
+            anti_windup: false,
+            ..settings
+        })
+        .unwrap();
+        assert_ne!(protected, unprotected);
+    }
+}
