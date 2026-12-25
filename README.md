@@ -13,12 +13,18 @@
 ## Features
 
 - Real [pidstack-rs](https://github.com/teruyamato0731/pidstack-rs) Controller running in WebAssembly.
-- Adjustable PID gains, derivative filter, anti-windup, reference step, plant time constant, command limits and disturbance.
+- First-order lag and second-order oscillator plants; configurable time constant or natural frequency and damping ratio.
+- Adjustable PID gains, derivative filter, anti-windup, reference step, command limits and disturbance.
 - Immediate step-response and command plots with error, overshoot and saturation metrics, synchronized sample inspection, and P/PI/PID gain presets.
 - Responsive control workspace with system, light and dark themes.
 - Static HTML, CSS and JavaScript; no frontend framework or backend service.
 
-The first-order plant is `τ · dy/dt + y = u + d`. The controller updates every 20 ms and the plant is integrated exactly over each held-command interval. The reference steps at the start; the input disturbance begins at 5 s of a 10 s run. Each settings change recomputes the same simulation from zero initial state. This is an educational model, not a physical controller or safety guarantee.
+The unit-static-gain plants are:
+
+- First-order lag: `τẏ + y = u + d`.
+- Second-order oscillator (mass–spring–damper normalized by its stiffness): `ÿ + 2ζωₙẏ + ωₙ²y = ωₙ²(u + d)`, where ωₙ is the natural angular frequency and ζ is the damping ratio (0 = undamped, 1 = critically damped).
+
+The controller updates every 20 ms. Both plants use an analytic zero-order-hold state transition, including underdamped, critically damped and overdamped second-order dynamics. The reference steps at the start; the input disturbance begins at 5 s of a 10 s run. Each settings change recomputes the same simulation from zero initial state. This is an educational model, not a physical controller or safety guarantee.
 
 ## Run locally
 

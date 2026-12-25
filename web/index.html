@@ -27,7 +27,7 @@
       <div>
         <p class="eyebrow">CONTROL LAB / 01</p>
         <h1>PID controller</h1>
-        <p class="lede">Tune a sampled controller and observe the first-order plant in real time.</p>
+        <p class="lede">Tune a sampled controller and observe the plant response in real time.</p>
       </div>
       <div class="runtime"><span class="dot" aria-hidden="true"></span><span id="status" role="status">Loading WebAssembly…</span></div>
     </section>
@@ -47,7 +47,15 @@
             <select id="anti_windup" name="anti_windup"><option value="partial">Partial integration</option><option value="none">None</option></select>
             <label class="check"><input type="checkbox" id="derivative_on_measurement" checked> Derivative on measurement</label>
           </fieldset>
-          <fieldset><legend>Plant &amp; reference</legend><div id="plant"></div></fieldset>
+          <fieldset>
+            <legend>Plant &amp; reference</legend>
+            <label class="select-label plant-select" for="plant_model">Plant model</label>
+            <select id="plant_model" name="plant_model">
+              <option value="first-order">First-order lag</option>
+              <option value="second-order">Second-order oscillator</option>
+            </select>
+            <div id="plant"></div>
+          </fieldset>
           <p class="error" id="error" role="alert" hidden></p>
         </form>
       </aside>
@@ -77,7 +85,7 @@
           </div>
         </section>
         <div class="model">
-          <div><span class="section-tag">PLANT MODEL</span><code>τẏ + y = u + d</code></div>
+          <div><span class="section-tag">PLANT MODEL</span><code id="model-equation">τẏ + y = u + d</code></div>
           <div><strong>20 ms</strong><span>Sample period</span></div>
           <div><strong>10 s</strong><span>Horizon</span></div>
           <div><strong>5 s</strong><span>Disturbance onset</span></div>

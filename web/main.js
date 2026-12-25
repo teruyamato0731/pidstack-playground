@@ -1,4 +1,4 @@
-import init, { Settings, simulate } from "./pkg/pidstack_playground.js";
+import init, { PlantModel, Settings, simulate } from "./pkg/pidstack_playground.js";
 
 const fields = [
   ["kp", "Proportional gain (Kp)", 0, 20, 0.1, "gains"],
@@ -8,12 +8,15 @@ const fields = [
   ["target", "Reference step", -5, 5, 0.1, "plant"],
   ["output_limit", "Output limit ±", 0.05, 20, 0.05, "plant"],
   ["plant_tau", "Plant time constant τ (s)", 0.05, 5, 0.05, "plant"],
+  ["plant_omega", "Natural frequency ωₙ (rad/s)", 0.25, 12, 0.25, "plant"],
+  ["plant_damping", "Damping ratio ζ", 0, 2, 0.05, "plant"],
   ["disturbance", "Plant input disturbance", -5, 5, 0.1, "plant"],
 ];
 const form = document.querySelector("#settings");
 const error = document.querySelector("#error");
 const status = document.querySelector("#status");
 const reset = document.querySelector("#reset");
+const plantModel = document.querySelector("#plant_model");
 const controls = new Map();
 const sampleTime = document.querySelector("#sample-time");
 const theme = document.querySelector("#theme");
@@ -49,10 +52,24 @@ for (const [key, title, min, max, step, group] of fields) {
   number.addEventListener("input", () => { if (number.validity.valid) slider.value = number.value; });
   container.append(label, number, slider);
   document.getElementById(group).append(container);
-  controls.set(key, { number, slider });
+  controls.set(key, { number, slider, container });
 }
 const antiWindup = document.querySelector("#anti_windup");
 const derivative = document.querySelector("#derivative_on_measurement");
+
+function updatePlantControls() {
+  const secondOrder = plantModel.value === "second-order";
+  for (const [key, active] of [
+    ["plant_tau", !secondOrder], ["plant_omega", secondOrder], ["plant_damping", secondOrder],
+  ]) {
+    const { number, slider, container } = controls.get(key);
+    container.hidden = !active;
+    number.disabled = slider.disabled = !active;
+  }
+  document.querySelector("#model-equation").textContent = secondOrder
+    ? "ÿ + 2ζωₙẏ + ωₙ²y = ωₙ²(u + d)"
+    : "τẏ + y = u + d";
+}
 
 function defaults() {
   const settings = new Settings();
@@ -60,6 +77,8 @@ function defaults() {
     for (const [key, { number, slider }] of controls) number.value = slider.value = settings[key];
     antiWindup.value = settings.anti_windup ? "partial" : "none";
     derivative.checked = settings.derivative_on_measurement;
+    plantModel.value = settings.plant_model === PlantModel.SecondOrder ? "second-order" : "first-order";
+    updatePlantControls();
   } finally { settings.free(); }
 }
 
@@ -183,6 +202,7 @@ sampleTime.addEventListener("input", () => inspectSample(sampleTime.valueAsNumbe
 
 function render() {
   updatePresets();
+  updatePlantControls();
   if (!form.checkValidity()) {
     error.textContent = "Enter values within the displayed ranges.";
     error.hidden = false;
@@ -190,7 +210,10 @@ function render() {
   }
   const settings = new Settings();
   try {
-    for (const [key, { number }] of controls) settings[key] = number.valueAsNumber;
+    for (const [key, { number }] of controls) {
+      if (!number.disabled) settings[key] = number.valueAsNumber;
+    }
+    settings.plant_model = plantModel.value === "second-order" ? PlantModel.SecondOrder : PlantModel.FirstOrder;
     settings.anti_windup = antiWindup.value === "partial";
     settings.derivative_on_measurement = derivative.checked;
     const data = simulate(settings);

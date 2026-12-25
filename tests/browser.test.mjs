@@ -43,6 +43,25 @@ test("browser loads the Wasm, updates charts, validates values, and resets", asy
     await page.locator("#reset").click();
     assert.equal(await response.getAttribute("d"), initial);
     assert.equal(await page.locator("#error").isVisible(), false);
+    assert.ok(await page.locator("#plant_tau").isVisible());
+    assert.ok(!(await page.locator("#plant_omega").isVisible()));
+    await page.locator("#plant_model").selectOption("second-order");
+    assert.ok(!(await page.locator("#plant_tau").isVisible()));
+    assert.ok(await page.locator("#plant_omega").isVisible());
+    assert.ok(await page.locator("#plant_damping").isVisible());
+    assert.ok((await page.locator("#model-equation").textContent()).includes("ζ"));
+    const second = await response.getAttribute("d");
+    assert.notEqual(second, initial);
+    await page.locator("#plant_damping").fill("1");
+    assert.notEqual(await response.getAttribute("d"), second);
+    await page.locator("#plant_damping").fill("-0.1");
+    assert.ok(await page.locator("#error").isVisible());
+    await page.locator("#plant_model").selectOption("first-order");
+    assert.equal(await page.locator("#error").isVisible(), false);
+    assert.equal(await response.getAttribute("d"), initial);
+    await page.locator("#reset").click();
+    assert.equal(await page.locator("#plant_model").inputValue(), "first-order");
+    assert.equal(await page.locator("#plant_damping").inputValue(), "0.3");
     assert.equal(await page.locator('[data-preset="pid"]').getAttribute("aria-pressed"), "true");
     await page.locator('[data-preset="p"]').click();
     assert.equal(await page.locator("#ki").inputValue(), "0");
@@ -67,6 +86,7 @@ test("browser loads the Wasm, updates charts, validates values, and resets", asy
     assert.equal(await page.locator("html").getAttribute("data-theme"), "light");
     await page.locator("#theme").selectOption("system");
     assert.equal(await page.locator("html").getAttribute("data-theme"), null);
+    await page.locator("#plant_model").selectOption("second-order");
     for (const width of [1024, 768, 390, 320]) {
       await page.setViewportSize({ width, height: 844 });
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "overflow at " + width);
