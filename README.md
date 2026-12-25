@@ -1,1 +1,59 @@
-# pidstack-playground
+<h1 align="center">pidstack-playground</h1>
+
+<p align="center">
+  Interactive PID control in your browser, powered by Rust and WebAssembly.
+</p>
+
+<p align="center">
+  <a href="https://github.com/teruyamato0731/pidstack-playground/actions/workflows/ci.yml"><img src="https://github.com/teruyamato0731/pidstack-playground/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-67ac09.svg" alt="MIT"></a>
+  <a href="https://crates.io/crates/pidstack/0.1.0"><img src="https://img.shields.io/badge/pidstack-0.1.0-orange" alt="pidstack 0.1.0"></a>
+</p>
+
+## Features
+
+- Real [pidstack-rs](https://github.com/teruyamato0731/pidstack-rs) Controller running in WebAssembly.
+- Adjustable PID gains, derivative filter, anti-windup, reference step, plant time constant, command limits and disturbance.
+- Immediate step-response and command plots with error, overshoot and saturation metrics.
+- Static HTML, CSS and JavaScript; no frontend framework or backend service.
+
+The first-order plant is `τ · dy/dt + y = u + d`. The controller updates every 20 ms and the plant is integrated exactly over each held-command interval. The reference steps at the start; the input disturbance begins at 5 s of a 10 s run. Each settings change recomputes the same simulation from zero initial state. This is an educational model, not a physical controller or safety guarantee.
+
+## Run locally
+
+Install [rustup](https://rustup.rs/) and Python 3. The toolchain file pins Rust 1.95.0 and the Wasm target. On Linux AMD64/WSL the build script fetches a SHA256-verified official wasm-bindgen CLI when necessary; on other supported Rust platforms install the matching CLI with `cargo install wasm-bindgen-cli --version 0.2.131 --locked`. The shell script requires Bash.
+
+```sh
+mise run dev
+```
+
+Open <http://127.0.0.1:8000>.
+
+Without mise:
+
+```sh
+bash scripts/build.sh
+python3 -m http.server 8000 --bind 127.0.0.1 --directory dist
+```
+
+The first build downloads the pinned toolchain and Cargo dependencies. No network connection is required by the application after it is built.
+
+## Development
+
+```sh
+cargo test --locked
+cargo fmt --check
+cargo clippy --locked --all-targets -- -D warnings
+bash scripts/build.sh
+npm test
+npm ci
+npm run test:browser  # Requires installed Google Chrome
+```
+
+Node.js and playwright-core are used only for tests. The static app imports the generated Wasm directly. The Rust tests check the plant solver and boundary conditions, the Node test runs the actual Wasm, and the browser test checks interaction and responsive layout.
+
+This first development stage is for local preview; GitHub Pages publication and its distribution notices, motion profiling and feedforward examples are future steps.
+
+## License
+
+[MIT](LICENSE).

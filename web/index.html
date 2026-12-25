@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Interactively explore PID control with pidstack and WebAssembly.">
+  <title>pidstack playground</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="./"><span class="brand-mark" aria-hidden="true">∿</span> pidstack<span class="brand-sub"> playground</span></a>
+    <a class="source" href="https://github.com/teruyamato0731/pidstack-playground">Source ↗</a>
+  </header>
+  <main>
+    <section class="intro">
+      <div>
+        <p class="eyebrow">INTERACTIVE CONTROL LAB</p>
+        <h1>Explore PID control</h1>
+        <p class="lede">Change the controller and plant settings to see the closed-loop response immediately.</p>
+      </div>
+      <div class="runtime"><span class="dot" aria-hidden="true"></span><span id="status" role="status">Loading WebAssembly…</span></div>
+    </section>
+    <div class="workspace">
+      <aside class="panel sidebar">
+        <div class="panel-heading"><h2>Settings</h2><button type="button" id="reset" disabled>Reset</button></div>
+        <form id="settings">
+          <fieldset><legend>PID controller</legend><div id="gains"></div>
+            <label class="select-label" for="anti_windup">Anti-windup</label>
+            <select id="anti_windup" name="anti_windup"><option value="partial">Partial integration</option><option value="none">None</option></select>
+            <label class="check"><input type="checkbox" id="derivative_on_measurement" checked> Derivative on measurement</label>
+          </fieldset>
+          <fieldset><legend>Plant &amp; input</legend><div id="plant"></div></fieldset>
+          <p class="error" id="error" role="alert" hidden></p>
+        </form>
+        <div class="model">
+          <h3>Simulation model</h3>
+          <p><code>τẏ + y = u + d</code></p>
+          <p>First-order plant · 20 ms sample period · 10 s horizon. A constant disturbance is applied at 5 s.</p>
+        </div>
+      </aside>
+      <section class="results" aria-label="Simulation results">
+        <div class="metrics" aria-live="polite">
+          <div class="metric"><span>Final error</span><strong id="final-error">—</strong></div>
+          <div class="metric"><span>Overshoot</span><strong id="overshoot">—</strong></div>
+          <div class="metric"><span>Saturation</span><strong id="saturation">—</strong></div>
+        </div>
+        <article class="panel plot">
+          <div class="plot-heading"><div><h2>Step response</h2><p>Reference and measured output over time</p></div><div class="legend"><span class="key reference">Reference</span><span class="key response">Response</span></div></div>
+          <svg id="response-plot" role="img" aria-label="Reference and measured plant response over time"></svg>
+        </article>
+        <article class="panel plot">
+          <div class="plot-heading"><div><h2>Control input</h2><p>Controller output with amplitude limits</p></div><div class="legend"><span class="key command">Command</span><span class="key bound">Limits</span></div></div>
+          <svg id="command-plot" role="img" aria-label="Controller command and amplitude limits over time"></svg>
+        </article>
+      </section>
+    </div>
+    <footer>Powered by <a href="https://crates.io/crates/pidstack/0.1.0">pidstack 0.1.0</a> in WebAssembly. Educational simulation, not a physical controller or safety guarantee.</footer>
+  </main>
+  <script type="module" src="./main.js"></script>
+</body>
+</html>

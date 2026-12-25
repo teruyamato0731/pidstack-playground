@@ -1,0 +1,12 @@
+[tasks.build]
+description = "Build the static web application"
+run = "bash scripts/build.sh"
+
+[tasks.dev]
+description = "Build and serve the playground at localhost:8000"
+depends = ["build"]
+run = "python3 -m http.server 8000 --bind 127.0.0.1 --directory dist"
+
+[tasks.test]
+description = "Test the native Rust simulator"
+run = "cargo test --locked"

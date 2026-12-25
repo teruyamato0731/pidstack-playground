@@ -1,0 +1,28 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+
+jobs:
+  native-and-wasm:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Rust checks
+        run: |
+          cargo fmt --check
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo test --locked
+      - name: Build static WebAssembly application
+        run: bash scripts/build.sh
+      - name: Test Wasm bridge in Node
+        run: npm test
+      - name: Test browser UI with runner Chrome
+        run: |
+          npm ci --ignore-scripts
+          npm run test:browser

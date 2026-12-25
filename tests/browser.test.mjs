@@ -1,0 +1,53 @@
+import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import test from "node:test";
+import { chromium } from "playwright-core";
+
+const dist = fileURLToPath(new URL("../dist/", import.meta.url));
+const types = {
+  ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".wasm": "application/wasm",
+};
+
+test("browser loads the Wasm, updates charts, validates values, and resets", async () => {
+  const server = createServer(async (req, res) => {
+    try {
+      const name = new URL(req.url, "http://localhost").pathname;
+      const file = path.resolve(dist, "." + (name === "/" ? "/index.html" : name));
+      if (!file.startsWith(dist)) { res.writeHead(403).end(); return; }
+      const body = await readFile(file);
+      res.writeHead(200, { "Content-Type": types[path.extname(file)] ?? "application/octet-stream" }).end(body);
+    } catch { res.writeHead(404).end(); }
+  });
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  let browser;
+  try {
+    browser = await chromium.launch({ channel: "chrome", headless: true });
+    const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+    const errors = [];
+    page.on("pageerror", error => errors.push(error.message));
+    await page.goto(`http://127.0.0.1:${server.address().port}/`);
+    await page.locator("#status[data-ready=true]").waitFor();
+    const response = page.locator("#response-plot .series-response");
+    const initial = await response.getAttribute("d");
+    assert.ok(initial && initial.length > 100);
+    await page.locator("#kp").fill("0");
+    await page.locator("#ki").fill("0");
+    await page.locator("#kd").fill("0");
+    assert.equal(await page.locator("#final-error").textContent(), "1.000");
+    assert.notEqual(await response.getAttribute("d"), initial);
+    await page.locator("#plant_tau").fill("0");
+    assert.ok(await page.locator("#error").isVisible());
+    await page.locator("#reset").click();
+    assert.equal(await response.getAttribute("d"), initial);
+    assert.equal(await page.locator("#error").isVisible(), false);
+    await page.setViewportSize({ width: 390, height: 844 });
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    assert.deepEqual(errors, []);
+  } finally {
+    if (browser) await browser.close();
+    await new Promise(resolve => server.close(resolve));
+  }
+});
