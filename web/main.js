@@ -15,6 +15,24 @@ const error = document.querySelector("#error");
 const status = document.querySelector("#status");
 const reset = document.querySelector("#reset");
 const controls = new Map();
+const sampleTime = document.querySelector("#sample-time");
+const theme = document.querySelector("#theme");
+const presetButtons = [...document.querySelectorAll("[data-preset]")];
+const presets = { p: [2, 0, 0], pi: [2, 1, 0], pid: [2, 1, 0.1] };
+let currentData = null;
+const plots = new Map();
+
+function applyTheme(value) {
+  if (value === "light" || value === "dark") document.documentElement.dataset.theme = value;
+  else delete document.documentElement.dataset.theme;
+}
+try { theme.value = localStorage.getItem("pidstack-theme") || "system"; } catch { /* private browsing */ }
+if (!["system", "light", "dark"].includes(theme.value)) theme.value = "system";
+applyTheme(theme.value);
+theme.addEventListener("change", () => {
+  applyTheme(theme.value);
+  try { localStorage.setItem("pidstack-theme", theme.value); } catch { /* private browsing */ }
+});
 
 for (const [key, title, min, max, step, group] of fields) {
   const container = document.createElement("div");
@@ -53,10 +71,24 @@ function svgElement(tag, attrs, text) {
   return element;
 }
 
+function updatePresets() {
+  const gains = ["kp", "ki", "kd"].map(key => controls.get(key).number.valueAsNumber);
+  for (const button of presetButtons) {
+    button.setAttribute("aria-pressed", String(presets[button.dataset.preset].every((value, i) => value === gains[i])));
+  }
+}
+
+function tickSpacing(span) {
+  const raw = span / 4;
+  const base = 10 ** Math.floor(Math.log10(raw));
+  const fraction = raw / base;
+  return (fraction <= 1 ? 1 : fraction <= 2 ? 2 : fraction <= 5 ? 5 : 10) * base;
+}
+
 function draw(svg, data, series, bounds, disturbance) {
-  const width = Math.max(300, Math.min(840, Math.round(svg.getBoundingClientRect().width)));
-  const height = 265;
-  const left = 54, right = 20, top = 15, bottom = 30;
+  const width = Math.max(280, Math.round(svg.getBoundingClientRect().width));
+  const height = 214;
+  const left = 46, right = 18, top = 15, bottom = 28;
   const count = data.length / 4;
   const values = [0];
   for (let i = 0; i < count; i++) for (const s of series) values.push(data[i * 4 + s.col]);
@@ -64,25 +96,32 @@ function draw(svg, data, series, bounds, disturbance) {
   let lo = Math.min(...values), hi = Math.max(...values);
   if (hi === lo) { lo -= 1; hi += 1; }
   const pad = (hi - lo) * 0.08;
-  lo -= pad; hi += pad;
+  const tick = tickSpacing(hi - lo + 2 * pad);
+  lo = Math.floor((lo - pad) / tick) * tick;
+  hi = Math.ceil((hi + pad) / tick) * tick;
   const maxT = data[data.length - 4];
   const px = t => left + t / maxT * (width - left - right);
   const py = v => top + (hi - v) / (hi - lo) * (height - top - bottom);
   const line = (x1, y1, x2, y2, cls) => svgElement("line", { x1, y1, x2, y2, class: cls });
   svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
   svg.replaceChildren();
-  for (let j = 0; j <= 4; j++) {
-    const v = hi - (hi - lo) * j / 4;
+  const precision = Math.max(0, Math.ceil(-Math.log10(tick)));
+  for (let j = 0; j <= Math.round((hi - lo) / tick); j++) {
+    const v = hi - tick * j;
     const y = py(v);
-    svg.append(line(left, y, width - right, y, "gridline"),
-      svgElement("text", { x: left - 9, y: y + 4, class: "axis-label", "text-anchor": "end" }, v.toFixed(2)));
+    const zero = Math.abs(v) < tick * 1e-6;
+    svg.append(line(left, y, width - right, y, zero ? "gridline zero-line" : "gridline"),
+      svgElement("text", { x: left - 8, y: y + 4, class: "axis-label", "text-anchor": "end" }, (zero ? 0 : v).toFixed(precision)));
   }
   for (let t = 0; t <= maxT; t += 2) {
     const x = px(t);
     svg.append(line(x, top, x, height - bottom, "gridline"),
       svgElement("text", { x, y: height - 9, class: "axis-label", "text-anchor": "middle" }, `${t} s`));
   }
-  if (disturbance !== 0) svg.append(line(px(5), top, px(5), height - bottom, "disturbance"));
+  if (disturbance !== 0) {
+    svg.append(line(px(5), top, px(5), height - bottom, "disturbance"),
+      svgElement("text", { x: px(5) + 4, y: top - 3, class: "axis-label" }, "Disturbance"));
+  }
   if (bounds !== null) {
     for (const value of [-bounds, bounds]) svg.append(line(left, py(value), width - right, py(value), "series-bound"));
   }
@@ -98,9 +137,52 @@ function draw(svg, data, series, bounds, disturbance) {
     }
     svg.append(svgElement("path", { d: coords.join(" "), class: s.cls }));
   }
+  const cursor = line(left, top, left, height - bottom, "cursor-line");
+  svg.append(cursor);
+  const points = series.map(s => svgElement("circle", { r: 3.5, class: "cursor-point " + s.cls.replace("series-", "point-") }));
+  svg.append(...points);
+  plots.set(svg, { width, left, right, px, py, cursor, points, series, maxT });
 }
 
+function inspectSample(index) {
+  if (!currentData) return;
+  const count = currentData.length / 4;
+  index = Math.max(0, Math.min(count - 1, index));
+  sampleTime.value = index;
+  const [time, reference, output, command] = currentData.subarray(index * 4, index * 4 + 4);
+  document.querySelector("#sample-label").textContent = time.toFixed(2) + " s";
+  document.querySelector("#sample-reference").textContent = reference.toFixed(3);
+  document.querySelector("#sample-output").textContent = output.toFixed(3);
+  document.querySelector("#sample-command").textContent = command.toFixed(3);
+  sampleTime.setAttribute("aria-valuetext", time.toFixed(2) + " seconds");
+  for (const { px, py, cursor, points, series } of plots.values()) {
+    const x = px(time);
+    cursor.setAttribute("x1", x);
+    cursor.setAttribute("x2", x);
+    for (let i = 0; i < points.length; i++) {
+      points[i].setAttribute("cx", x);
+      points[i].setAttribute("cy", py(currentData[index * 4 + series[i].col]));
+    }
+  }
+}
+
+for (const svg of document.querySelectorAll(".plot svg")) {
+  const move = event => {
+    if (!currentData || !plots.has(svg)) return;
+    const { width, left, right } = plots.get(svg);
+    const box = svg.getBoundingClientRect();
+    if (!box.width) return;
+    const x = (event.clientX - box.left) * width / box.width;
+    const fraction = (x - left) / (width - left - right);
+    inspectSample(Math.round(fraction * (currentData.length / 4 - 1)));
+  };
+  svg.addEventListener("pointermove", event => { if (event.pointerType === "mouse" || event.buttons) move(event); });
+  svg.addEventListener("pointerdown", move);
+}
+sampleTime.addEventListener("input", () => inspectSample(sampleTime.valueAsNumber));
+
 function render() {
+  updatePresets();
   if (!form.checkValidity()) {
     error.textContent = "Enter values within the displayed ranges.";
     error.hidden = false;
@@ -112,6 +194,8 @@ function render() {
     settings.anti_windup = antiWindup.value === "partial";
     settings.derivative_on_measurement = derivative.checked;
     const data = simulate(settings);
+    currentData = data;
+    sampleTime.max = data.length / 4 - 1;
     const target = settings.target;
     const limit = settings.output_limit;
     const disturbance = settings.disturbance;
@@ -121,6 +205,7 @@ function render() {
     draw(document.querySelector("#command-plot"), data, [
       { col: 3, cls: "series-command", step: true }
     ], limit, disturbance);
+    inspectSample(sampleTime.valueAsNumber);
     const final = data[data.length - 2];
     let peak = 0, saturated = 0;
     for (let i = 0; i < data.length; i += 4) {
@@ -144,8 +229,18 @@ try {
   render();
   form.addEventListener("input", render);
   window.addEventListener("resize", render);
-  reset.addEventListener("click", () => { defaults(); render(); });
-  reset.disabled = false;
+  reset.addEventListener("click", () => { defaults(); sampleTime.value = 0; render(); });
+  for (const button of presetButtons) {
+    button.addEventListener("click", () => {
+      for (const [i, key] of ["kp", "ki", "kd"].entries()) {
+        const { number, slider } = controls.get(key);
+        number.value = slider.value = presets[button.dataset.preset][i];
+      }
+      render();
+    });
+    button.disabled = false;
+  }
+  sampleTime.disabled = reset.disabled = false;
   status.textContent = "Rust / WebAssembly ready";
   status.dataset.ready = "true";
 } catch (exception) {

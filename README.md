@@ -14,7 +14,8 @@
 
 - Real [pidstack-rs](https://github.com/teruyamato0731/pidstack-rs) Controller running in WebAssembly.
 - Adjustable PID gains, derivative filter, anti-windup, reference step, plant time constant, command limits and disturbance.
-- Immediate step-response and command plots with error, overshoot and saturation metrics.
+- Immediate step-response and command plots with error, overshoot and saturation metrics, synchronized sample inspection, and P/PI/PID gain presets.
+- Responsive control workspace with system, light and dark themes.
 - Static HTML, CSS and JavaScript; no frontend framework or backend service.
 
 The first-order plant is `τ · dy/dt + y = u + d`. The controller updates every 20 ms and the plant is integrated exactly over each held-command interval. The reference steps at the start; the input disturbance begins at 5 s of a 10 s run. Each settings change recomputes the same simulation from zero initial state. This is an educational model, not a physical controller or safety guarantee.
@@ -24,6 +25,14 @@ The first-order plant is `τ · dy/dt + y = u + d`. The controller updates every
 Install [rustup](https://rustup.rs/) and Python 3. The toolchain file pins Rust 1.95.0 and the Wasm target. On Linux AMD64/WSL the build script fetches a SHA256-verified official wasm-bindgen CLI when necessary; on other supported Rust platforms install the matching CLI with `cargo install wasm-bindgen-cli --version 0.2.131 --locked`. The shell script requires Bash.
 
 ```sh
+mise run dev
+```
+
+With mise-managed Rust, use the project toolchain file without changing your global configuration:
+
+```sh
+export MISE_IDIOMATIC_VERSION_FILE_ENABLE_TOOLS=rust
+mise install rust
 mise run dev
 ```
 
