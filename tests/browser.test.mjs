@@ -43,8 +43,34 @@ test("browser loads the Wasm, updates charts, validates values, and resets", asy
     await page.locator("#reset").click();
     assert.equal(await response.getAttribute("d"), initial);
     assert.equal(await page.locator("#error").isVisible(), false);
-    await page.setViewportSize({ width: 390, height: 844 });
-    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    assert.equal(await page.locator('[data-preset="pid"]').getAttribute("aria-pressed"), "true");
+    await page.locator('[data-preset="p"]').click();
+    assert.equal(await page.locator("#ki").inputValue(), "0");
+    assert.equal(await page.locator("#kd").inputValue(), "0");
+    assert.equal(await page.locator('[data-preset="p"]').getAttribute("aria-pressed"), "true");
+    await page.locator("#sample-time").press("End");
+    assert.equal(await page.locator("#sample-label").textContent(), "10.00 s");
+    await page.locator("#sample-time").press("Home");
+    await page.locator("#sample-time").press("ArrowRight");
+    assert.equal(await page.locator("#sample-label").textContent(), "0.02 s");
+    assert.equal(await page.locator("#sample-reference").textContent(), "1.000");
+    assert.equal(await page.locator("#response-plot .cursor-line").count(), 1);
+    assert.equal(await page.locator("#command-plot .cursor-line").count(), 1);
+    await page.locator("#response-plot").hover({ position: { x: 70, y: 80 } });
+    assert.notEqual(await page.locator("#sample-label").textContent(), "0.02 s");
+    await page.locator("#theme").selectOption("dark");
+    assert.equal(await page.locator("html").getAttribute("data-theme"), "dark");
+    await page.reload();
+    await page.locator("#status[data-ready=true]").waitFor();
+    assert.equal(await page.locator("#theme").inputValue(), "dark");
+    await page.locator("#theme").selectOption("light");
+    assert.equal(await page.locator("html").getAttribute("data-theme"), "light");
+    await page.locator("#theme").selectOption("system");
+    assert.equal(await page.locator("html").getAttribute("data-theme"), null);
+    for (const width of [1024, 768, 390, 320]) {
+      await page.setViewportSize({ width, height: 844 });
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "overflow at " + width);
+    }
     assert.deepEqual(errors, []);
   } finally {
     if (browser) await browser.close();
