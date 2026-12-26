@@ -81,12 +81,27 @@
           <div class="metric"><span>Overshoot</span><strong id="overshoot">—</strong><small>Peak beyond target</small></div>
           <div class="metric"><span>Saturation</span><strong id="saturation">—</strong><small>Time at output limits</small></div>
         </div>
+        <section class="panel comparison" aria-label="Run comparison">
+          <div class="panel-heading">
+            <div><p class="section-tag">COMPARE</p><h2>Compare runs</h2></div>
+            <div class="comparison-actions">
+              <button type="button" id="pin-run" disabled>Pin current run</button>
+              <button type="button" id="clear-run" disabled>Clear</button>
+            </div>
+          </div>
+          <p id="comparison-help">Pin a run, then change the parameters to compare responses.</p>
+          <div id="pinned-details" hidden>
+            <p id="pinned-metrics" aria-live="polite"></p>
+            <p id="comparison-warning" hidden>Plant, disturbance or reference differs. Compare the curves descriptively rather than as a tuning-only comparison.</p>
+            <details><summary>Pinned settings</summary><p id="pinned-settings"></p></details>
+          </div>
+        </section>
         <article class="panel plot">
-          <div class="plot-heading"><div><p class="section-tag">01 / RESPONSE</p><h2 id="response-title">Step response</h2></div><div class="legend"><span class="key goal" id="goal-legend" hidden>Goal</span><span class="key reference">Reference</span><span class="key response">Output</span></div></div>
+          <div class="plot-heading"><div><p class="section-tag">01 / RESPONSE</p><h2 id="response-title">Step response</h2></div><div class="legend"><span class="key goal" id="goal-legend" hidden>Goal</span><span class="key reference">Reference</span><span class="key response">Output</span><span class="key pinned" id="pinned-output-legend" hidden>Pinned output</span><span class="key pinned-reference" id="pinned-reference-legend" hidden>Pinned reference</span></div></div>
           <svg id="response-plot" role="img" aria-label="Reference and measured plant response over time"></svg>
         </article>
         <article class="panel plot">
-          <div class="plot-heading"><div><p class="section-tag">02 / CONTROL</p><h2>Control input</h2></div><div class="legend"><span class="key command">Command</span><span class="key feedforward" id="ff-legend" hidden>Raw FF</span><span class="key bound">Limits</span></div></div>
+          <div class="plot-heading"><div><p class="section-tag">02 / CONTROL</p><h2>Control input</h2></div><div class="legend"><span class="key command">Command</span><span class="key feedforward" id="ff-legend" hidden>Raw FF</span><span class="key bound">Current limits</span><span class="key pinned" id="pinned-command-legend" hidden>Pinned command</span></div></div>
           <svg id="command-plot" role="img" aria-label="Controller command and amplitude limits over time"></svg>
         </article>
         <article class="panel plot" id="slew-plot-panel" hidden>
@@ -112,6 +127,8 @@
             <div><span>Reference</span><strong id="sample-reference">—</strong></div>
             <div><span>Output</span><strong id="sample-output">—</strong></div>
             <div><span>Command</span><strong id="sample-command">—</strong></div>
+            <div class="pinned-sample" hidden><span>Pinned output</span><strong id="sample-pinned-output">—</strong></div>
+            <div class="pinned-sample" hidden><span>Pinned command</span><strong id="sample-pinned-command">—</strong></div>
             <div id="slew-sample" hidden><span>Command rate (units/s)</span><strong id="sample-slew">—</strong></div>
             <div id="ff-sample" hidden><span>Raw FF</span><strong id="sample-ff">—</strong></div>
             <div class="profile-sample" hidden><span>Ref. velocity</span><strong id="sample-velocity">—</strong></div>

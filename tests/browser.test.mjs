@@ -33,6 +33,44 @@ test("browser loads the Wasm, updates charts, validates values, and resets", asy
     const response = page.locator("#response-plot .series-response");
     const initial = await response.getAttribute("d");
     assert.ok(initial && initial.length > 100);
+    const initialRmse = await page.locator("#tracking-rmse").textContent();
+    await page.locator("#pin-run").click();
+    assert.ok(await page.locator("#pinned-details").isVisible());
+    assert.equal(await page.locator("#response-plot .series-pinned").count(), 1);
+    assert.equal(await page.locator("#command-plot .series-pinned").count(), 1);
+    assert.ok((await page.locator("#pinned-metrics").textContent()).includes("Pinned RMSE " + initialRmse));
+    await page.locator("#sample-time").press("End");
+    const pinnedOutput = await page.locator("#sample-pinned-output").textContent();
+    assert.equal(pinnedOutput, await page.locator("#sample-output").textContent());
+    await page.locator("#kp").fill("0");
+    await page.locator("#ki").fill("0");
+    await page.locator("#kd").fill("0");
+    assert.equal(await page.locator("#sample-output").textContent(), "0.000");
+    assert.equal(await page.locator("#sample-pinned-output").textContent(), pinnedOutput);
+    assert.equal(await page.locator("#tracking-rmse").textContent(), "1.000");
+    assert.ok((await page.locator("#pinned-metrics").textContent()).includes("RMSE Δ"));
+    assert.equal(await page.locator("#comparison-warning").isVisible(), false);
+    await page.locator("#target").fill("2");
+    assert.ok(await page.locator("#comparison-warning").isVisible());
+    assert.ok(!(await page.locator("#pinned-metrics").textContent()).includes("RMSE Δ"));
+    assert.ok(await page.locator("#pinned-reference-legend").isVisible());
+    assert.equal(await page.locator("#response-plot .series-pinned-reference").count(), 1);
+    assert.equal(await page.locator("#response-plot .point-pinned").getAttribute("cx"),
+      await page.locator("#response-plot .point-response").getAttribute("cx"));
+    await page.locator("#pin-run").click();
+    assert.equal(await page.locator("#sample-pinned-output").textContent(), "0.000");
+    assert.equal(await page.locator("#comparison-warning").isVisible(), false);
+    await page.locator("#plant_gain").fill("0");
+    assert.ok(await page.locator("#pin-run").isDisabled());
+    await page.locator("#plant_gain").fill("1");
+    await page.locator("#clear-run").click();
+    assert.ok(!(await page.locator("#pinned-details").isVisible()));
+    assert.equal(await page.locator("#response-plot .series-pinned").count(), 0);
+    await page.locator("#pin-run").click();
+    await page.locator("#reset").click();
+    assert.ok(!(await page.locator("#pinned-details").isVisible()));
+    assert.equal(await response.getAttribute("d"), initial);
+
     await page.locator("#kp").fill("0");
     await page.locator("#ki").fill("0");
     await page.locator("#kd").fill("0");
@@ -186,6 +224,8 @@ test("browser loads the Wasm, updates charts, validates values, and resets", asy
     await page.locator("#feedforward_enabled").check();
     await page.locator("#output_slew_enabled").check();
     await page.locator("#separate_ff_model").check();
+    await page.locator("#pin-run").click();
+    await page.locator("#pinned-details summary").click();
     for (const width of [1024, 768, 390, 320]) {
       await page.setViewportSize({ width, height: 844 });
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "overflow at " + width);
