@@ -3,8 +3,8 @@
 
 use pidstack::{
     AntiWindup, Controller, ControllerBuilder, ControllerConfig, DirectReference, Feedforward,
-    PidConfig, ProfileReference, Range, ReferenceGenerator, TrapezoidalProfiler,
-    TrapezoidalProfilerConfig,
+    OutputSlew, PidConfig, ProfileReference, Range, RateLimiterConfig, ReferenceGenerator,
+    TrapezoidalProfiler, TrapezoidalProfilerConfig,
 };
 use std::cell::Cell;
 use wasm_bindgen::prelude::*;
@@ -36,6 +36,9 @@ pub struct Settings {
     pub max_velocity: f64,
     pub max_acceleration: f64,
     pub output_limit: f64,
+    pub output_slew_enabled: bool,
+    pub rise_rate: f64,
+    pub fall_rate: f64,
     pub plant_model: PlantModel,
     pub plant_tau: f64,
     pub plant_omega: f64,
@@ -58,6 +61,9 @@ impl Default for Settings {
             max_velocity: 1.0,
             max_acceleration: 2.0,
             output_limit: 2.0,
+            output_slew_enabled: false,
+            rise_rate: 1.0,
+            fall_rate: 2.0,
             plant_model: PlantModel::FirstOrder,
             plant_tau: 1.0,
             plant_omega: 2.0,
@@ -88,6 +94,8 @@ impl Settings {
             (self.max_velocity, 0.1, 5.0),
             (self.max_acceleration, 0.1, 10.0),
             (self.output_limit, 0.05, 20.0),
+            (self.rise_rate, 0.0, 20.0),
+            (self.fall_rate, 0.0, 20.0),
             (self.plant_tau, 0.05, 5.0),
             (self.plant_omega, 0.25, 12.0),
             (self.plant_damping, 0.0, 2.0),
@@ -239,6 +247,30 @@ fn simulate_controller<P, F>(
 where
     P: ReferenceGenerator<f64>,
     F: Feedforward<f64, P::Reference>,
+{
+    if settings.output_slew_enabled {
+        let builder = builder
+            .output_slew(RateLimiterConfig {
+                rise_rate: settings.rise_rate,
+                fall_rate: settings.fall_rate,
+            })
+            .map_err(|_| "Invalid output slew limit")?;
+        simulate_with_builder(settings, builder, sample, last_ff)
+    } else {
+        simulate_with_builder(settings, builder, sample, last_ff)
+    }
+}
+
+fn simulate_with_builder<P, F, S>(
+    settings: Settings,
+    builder: ControllerBuilder<f64, P, F, S>,
+    sample: impl Fn(&P) -> ProfileReference<f64>,
+    last_ff: &Cell<f64>,
+) -> Result<Vec<f64>, &'static str>
+where
+    P: ReferenceGenerator<f64>,
+    F: Feedforward<f64, P::Reference>,
+    S: OutputSlew<f64>,
 {
     let mut controller = builder.build().map_err(|_| "Invalid PID configuration")?;
     controller.reset(0.0, 0.0, 0.0);
@@ -546,6 +578,75 @@ mod tests {
     }
 
     #[test]
+    fn direct_feedforward_slews_at_asymmetric_rates_and_then_amplitude_limit() {
+        for (target, rate) in [(2.0_f64, 0.5), (-2.0, 1.5)] {
+            let settings = Settings {
+                kp: 0.0,
+                ki: 0.0,
+                kd: 0.0,
+                target,
+                feedforward_enabled: true,
+                output_slew_enabled: true,
+                rise_rate: 0.5,
+                fall_rate: 1.5,
+                output_limit: 1.2,
+                ..Settings::default()
+            };
+            let data = simulate_response(settings).unwrap();
+            for (i, row) in data.chunks_exact(ROW_SIZE).take(STEPS).enumerate() {
+                let expected = target.signum() * (rate * (i + 1) as f64 * DT).min(1.2);
+                assert!((row[3] - expected).abs() < 1e-12);
+                assert_eq!(row[6], target);
+            }
+            assert_eq!(data[STEPS * ROW_SIZE + 3], data[(STEPS - 1) * ROW_SIZE + 3]);
+        }
+    }
+
+    #[test]
+    fn profile_feedback_feedforward_and_slew_compose_for_both_plants() {
+        for plant_model in [PlantModel::FirstOrder, PlantModel::SecondOrder] {
+            for target in [-2.0, 2.0] {
+                let settings = Settings {
+                    plant_model,
+                    target,
+                    profile_enabled: true,
+                    feedforward_enabled: true,
+                    output_slew_enabled: true,
+                    rise_rate: 0.4,
+                    fall_rate: 0.8,
+                    ..Settings::default()
+                };
+                let data = simulate_response(settings).unwrap();
+                let mut previous = 0.0;
+                for row in data.chunks_exact(ROW_SIZE).take(STEPS) {
+                    let rate = (row[3] - previous) / DT;
+                    assert!(rate <= settings.rise_rate + 1e-10);
+                    assert!(rate >= -settings.fall_rate - 1e-10);
+                    assert!(row[3].abs() <= settings.output_limit);
+                    previous = row[3];
+                }
+                assert!(data.chunks_exact(ROW_SIZE).any(|r| r[6] != 0.0));
+                assert_ne!(
+                    data,
+                    simulate_response(Settings {
+                        output_slew_enabled: false,
+                        ..settings
+                    })
+                    .unwrap()
+                );
+            }
+        }
+        let frozen = simulate_response(Settings {
+            output_slew_enabled: true,
+            rise_rate: 0.0,
+            fall_rate: 0.0,
+            ..Settings::default()
+        })
+        .unwrap();
+        assert!(frozen.chunks_exact(ROW_SIZE).all(|r| r[3] == 0.0));
+    }
+
+    #[test]
     fn rejects_nonfinite_or_invalid_settings() {
         for settings in [
             Settings {
@@ -574,6 +675,14 @@ mod tests {
             },
             Settings {
                 output_limit: -1.0,
+                ..Settings::default()
+            },
+            Settings {
+                rise_rate: -1.0,
+                ..Settings::default()
+            },
+            Settings {
+                fall_rate: f64::NAN,
                 ..Settings::default()
             },
         ] {

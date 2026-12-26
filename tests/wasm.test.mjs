@@ -103,3 +103,39 @@ test("model feedforward is exposed through Wasm and clipped with total feedback"
     settings.free();
   }
 });
+
+test("the actual Wasm controller applies asymmetric output slew with and without profiling", () => {
+  const settings = new Settings();
+  try {
+    settings.feedforward_enabled = true;
+    settings.kp = settings.ki = settings.kd = 0;
+    settings.rise_rate = 0.5;
+    settings.fall_rate = 1.5;
+    settings.output_limit = 1.2;
+    settings.output_slew_enabled = true;
+    for (const target of [-2, 2]) {
+      settings.target = target;
+      const data = simulate(settings);
+      const rate = target > 0 ? settings.rise_rate : settings.fall_rate;
+      for (let i = 0; i < 500; i++) {
+        const expected = Math.sign(target) * Math.min(settings.output_limit, rate * (i + 1) * 0.02);
+        assert.ok(Math.abs(data[i * ROW_SIZE + 3] - expected) < 1e-12);
+        assert.equal(data[i * ROW_SIZE + 6], target);
+      }
+    }
+    settings.profile_enabled = true;
+    settings.plant_model = PlantModel.SecondOrder;
+    const data = simulate(settings);
+    let previous = 0;
+    for (let i = 0; i < 500; i++) {
+      const command = data[i * ROW_SIZE + 3];
+      const rate = (command - previous) / 0.02;
+      assert.ok(rate <= settings.rise_rate + 1e-10 && rate >= -settings.fall_rate - 1e-10);
+      previous = command;
+    }
+    settings.fall_rate = -1;
+    assert.throws(() => simulate(settings));
+  } finally {
+    settings.free();
+  }
+});

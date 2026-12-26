@@ -99,7 +99,28 @@ test("browser loads the Wasm, updates charts, validates values, and resets", asy
     assert.equal(await page.locator("#error").isVisible(), false);
     assert.equal(await response.getAttribute("d"), initial);
     assert.ok(!(await page.locator("#motion-plots").isVisible()));
+    assert.ok(!(await page.locator("#slew-plot-panel").isVisible()));
+    await page.locator("#output_slew_enabled").check();
+    assert.ok(await page.locator("#slew-plot-panel").isVisible());
+    assert.ok(await page.locator("#rise_rate").isVisible());
+    assert.ok(await page.locator("#fall_rate").isVisible());
+    assert.equal(await page.locator("#slew-plot .series-bound").count(), 2);
+    await page.locator("#sample-time").press("Home");
+    assert.equal(await page.locator("#sample-slew").textContent(), "1.000");
+    assert.equal(await page.locator("#sample-command").textContent(), "0.020");
+    await page.locator("#rise_rate").fill("0.5");
+    assert.equal(await page.locator("#sample-slew").textContent(), "0.500");
+    await page.locator("#target").fill("-1");
+    assert.equal(await page.locator("#sample-slew").textContent(), "-2.000");
+    await page.locator("#fall_rate").fill("-1");
+    assert.ok(await page.locator("#error").isVisible());
+    await page.locator("#output_slew_enabled").uncheck();
+    assert.equal(await page.locator("#error").isVisible(), false);
+    assert.ok(!(await page.locator("#slew-plot-panel").isVisible()));
+    assert.ok(!(await page.locator("#slew-sample").isVisible()));
     await page.locator("#reset").click();
+    assert.equal(await page.locator("#rise_rate").inputValue(), "1");
+    assert.equal(await page.locator("#fall_rate").inputValue(), "2");
     assert.equal(await page.locator("#max_velocity").inputValue(), "1");
     await page.locator('[data-preset="p"]').click();
     assert.equal(await page.locator("#ki").inputValue(), "0");
@@ -127,6 +148,7 @@ test("browser loads the Wasm, updates charts, validates values, and resets", asy
     await page.locator("#plant_model").selectOption("second-order");
     await page.locator("#reference_mode").selectOption("profile");
     await page.locator("#feedforward_enabled").check();
+    await page.locator("#output_slew_enabled").check();
     for (const width of [1024, 768, 390, 320]) {
       await page.setViewportSize({ width, height: 844 });
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "overflow at " + width);

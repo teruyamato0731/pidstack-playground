@@ -14,6 +14,8 @@ const fields = [
   ["plant_omega", "Natural frequency ωₙ (rad/s)", 0.25, 12, 0.25, "plant"],
   ["plant_damping", "Damping ratio ζ", 0, 2, 0.05, "plant"],
   ["disturbance", "Plant input disturbance", -5, 5, 0.1, "plant"],
+  ["rise_rate", "Max rise rate (units/s)", 0, 20, 0.1, "slew-settings"],
+  ["fall_rate", "Max fall rate (units/s)", 0, 20, 0.1, "slew-settings"],
 ];
 const form = document.querySelector("#settings");
 const error = document.querySelector("#error");
@@ -61,6 +63,19 @@ for (const [key, title, min, max, step, group] of fields) {
 const antiWindup = document.querySelector("#anti_windup");
 const derivative = document.querySelector("#derivative_on_measurement");
 const feedforward = document.querySelector("#feedforward_enabled");
+const outputSlew = document.querySelector("#output_slew_enabled");
+
+function updateSlewControls() {
+  const enabled = outputSlew.checked;
+  document.querySelector("#slew-settings").hidden = !enabled;
+  document.querySelector("#slew-plot-panel").hidden = !enabled;
+  document.querySelector("#slew-sample").hidden = !enabled;
+  for (const key of ["rise_rate", "fall_rate"]) {
+    const { number, slider } = controls.get(key);
+    number.disabled = slider.disabled = !enabled;
+  }
+  if (!enabled) plots.delete(document.querySelector("#slew-plot"));
+}
 
 function updateFeedforwardControls() {
   const equation = document.querySelector("#ff-equation");
@@ -110,11 +125,13 @@ function defaults() {
     antiWindup.value = settings.anti_windup ? "partial" : "none";
     derivative.checked = settings.derivative_on_measurement;
     feedforward.checked = settings.feedforward_enabled;
+    outputSlew.checked = settings.output_slew_enabled;
     plantModel.value = settings.plant_model === PlantModel.SecondOrder ? "second-order" : "first-order";
     referenceMode.value = settings.profile_enabled ? "profile" : "step";
     updatePlantControls();
     updateProfileControls();
     updateFeedforwardControls();
+    updateSlewControls();
   } finally { settings.free(); }
 }
 
@@ -140,7 +157,16 @@ function tickSpacing(span) {
   return (fraction <= 1 ? 1 : fraction <= 2 ? 2 : fraction <= 5 ? 5 : 10) * base;
 }
 
+function commandRate(data, index) {
+  // The final row repeats the last held command, not a new interval.
+  const i = Math.min(index, data.length / ROW_SIZE - 2);
+  const previous = i === 0 ? 0 : data[(i - 1) * ROW_SIZE + 3];
+  const dt = data[ROW_SIZE] - data[0];
+  return (data[i * ROW_SIZE + 3] - previous) / dt;
+}
+
 function seriesValue(data, index, series) {
+  if (series.rate) return commandRate(data, index);
   return series.col === undefined ? series.value : data[index * ROW_SIZE + series.col];
 }
 
@@ -150,7 +176,8 @@ function draw(svg, data, series, bounds, disturbance, height = 214) {
   const count = data.length / ROW_SIZE;
   const values = [0];
   for (let i = 0; i < count; i++) for (const s of series) values.push(seriesValue(data, i, s));
-  if (bounds !== null) values.push(-bounds, bounds);
+  const limitValues = bounds === null ? [] : Array.isArray(bounds) ? bounds : [-bounds, bounds];
+  values.push(...limitValues);
   let lo = Math.min(...values), hi = Math.max(...values);
   if (hi === lo) { lo -= 1; hi += 1; }
   const pad = (hi - lo) * 0.08;
@@ -180,9 +207,7 @@ function draw(svg, data, series, bounds, disturbance, height = 214) {
     svg.append(line(px(5), top, px(5), height - bottom, "disturbance"),
       svgElement("text", { x: px(5) + 4, y: top - 3, class: "axis-label" }, "Disturbance"));
   }
-  if (bounds !== null) {
-    for (const value of [-bounds, bounds]) svg.append(line(left, py(value), width - right, py(value), "series-bound"));
-  }
+  for (const value of limitValues) svg.append(line(left, py(value), width - right, py(value), "series-bound"));
   for (const s of series) {
     const coords = [];
     for (let i = 0; i < count; i++) {
@@ -216,6 +241,7 @@ function inspectSample(index) {
   document.querySelector("#sample-velocity").textContent = velocity.toFixed(3);
   document.querySelector("#sample-acceleration").textContent = acceleration.toFixed(3);
   document.querySelector("#sample-ff").textContent = ff.toFixed(3);
+  document.querySelector("#sample-slew").textContent = commandRate(currentData, index).toFixed(3);
   sampleTime.setAttribute("aria-valuetext", time.toFixed(2) + " seconds");
   for (const { px, py, cursor, points, series } of plots.values()) {
     const x = px(time);
@@ -248,6 +274,7 @@ function render() {
   updatePlantControls();
   updateProfileControls();
   updateFeedforwardControls();
+  updateSlewControls();
   if (!form.checkValidity()) {
     error.textContent = "Enter values within the displayed ranges.";
     error.hidden = false;
@@ -260,6 +287,7 @@ function render() {
     }
     settings.profile_enabled = referenceMode.value === "profile";
     settings.feedforward_enabled = feedforward.checked;
+    settings.output_slew_enabled = outputSlew.checked;
     settings.plant_model = plantModel.value === "second-order" ? PlantModel.SecondOrder : PlantModel.FirstOrder;
     settings.anti_windup = antiWindup.value === "partial";
     settings.derivative_on_measurement = derivative.checked;
@@ -277,6 +305,11 @@ function render() {
     const commandSeries = [{ col: 3, cls: "series-command", step: true }];
     if (settings.feedforward_enabled) commandSeries.unshift({ col: 6, cls: "series-feedforward", step: true });
     draw(document.querySelector("#command-plot"), data, commandSeries, limit, disturbance);
+    if (settings.output_slew_enabled) {
+      draw(document.querySelector("#slew-plot"), data, [
+        { rate: true, cls: "series-command", step: true }
+      ], [-settings.fall_rate, settings.rise_rate], disturbance, 174);
+    }
     if (settings.profile_enabled) {
       draw(document.querySelector("#velocity-plot"), data, [
         { col: 4, cls: "series-velocity" }
