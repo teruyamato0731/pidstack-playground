@@ -757,8 +757,8 @@ mod tests {
         let mismatch = simulate_response(settings).unwrap();
         for row in mismatch.chunks_exact(ROW_SIZE) {
             let time = row[0];
-            let expected = 0.5 * (1.0 - (-time).exp())
-                + 0.2 * (1.0 - (-(time - 5.0).max(0.0)).exp());
+            let expected =
+                0.5 * (1.0 - (-time).exp()) + 0.2 * (1.0 - (-(time - 5.0).max(0.0)).exp());
             assert!((row[2] - expected).abs() < 1e-12);
             assert_eq!(row[6], 1.0);
         }
