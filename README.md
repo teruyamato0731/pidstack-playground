@@ -14,7 +14,7 @@
 
 - Real [pidstack-rs](https://github.com/teruyamato0731/pidstack-rs) Controller running in WebAssembly.
 - First-order lag and second-order oscillator plants; configurable time constant or natural frequency and damping ratio.
-- Adjustable PID gains, derivative filter, anti-windup, command limits and disturbance.
+- Adjustable PID gains, derivative filter, anti-windup, command amplitude and asymmetric slew limits, and disturbance.
 - Direct goal steps or the real pidstack trapezoidal/triangular motion profiler, with velocity and acceleration limits and separate reference motion plots.
 - Optional nominal-model feedforward using the actual pidstack Controller, including reference velocity and acceleration in profiled mode.
 - Immediate step-response and command plots with tracking RMSE, final error, overshoot and saturation metrics, synchronized sample inspection, and P/PI/PID gain presets.
@@ -28,7 +28,9 @@ The unit-static-gain plants are:
 
 The controller updates every 20 ms. Both plants use an analytic zero-order-hold state transition, including underdamped, critically damped and overdamped second-order dynamics. The direct reference steps at the start; profiled mode starts from zero position and velocity, and uses the reference sample advanced by the Controller at each update for the following held-command interval. The final row repeats the last applied reference and command without advancing again. Profile velocity and acceleration are shown only in profiled mode; they are not derivatives of the direct step. The input disturbance begins at 5 s of a 10 s run. Each settings change recomputes the same simulation from zero initial state. This is an educational model, not a physical controller or safety guarantee.
 
-With model-based feedforward enabled, the direct step uses only the static term `uFF = r`. Profiled mode uses the nominal continuous-time inverse of the selected plant: `uFF = r + τṙ` (first order) or `uFF = r + (2ζ/ωₙ)ṙ + r̈/ωₙ²` (second order). The plant parameters are assumed known exactly. The raw FF curve is before the total PID + FF amplitude limit. Feedback remains active and rejects disturbances; sampling, saturation and model mismatch prevent a guarantee of perfect tracking. Tracking RMSE compares the applied reference with measured output at the 500 control instants (not the final duplicate-reference row).
+With model-based feedforward enabled, the direct step uses only the static term `uFF = r`. Profiled mode uses the nominal continuous-time inverse of the selected plant: `uFF = r + τṙ` (first order) or `uFF = r + (2ζ/ωₙ)ṙ + r̈/ωₙ²` (second order). The plant parameters are assumed known exactly. The raw FF curve is before the total PID + FF amplitude and optional slew limits. Feedback remains active and rejects disturbances; sampling, saturation and model mismatch prevent a guarantee of perfect tracking. Tracking RMSE compares the applied reference with measured output at the 500 control instants (not the final duplicate-reference row).
+
+With output slew enabled, the actual Rust Controller limits the total command by separate nonnegative rise and fall magnitudes per second, together with the amplitude limits and anti-windup. The previous command starts at zero. The extra command-rate plot and sample inspector show the signed finite difference of the adopted command, including the first update relative to zero. The final sample repeats the last interval rate rather than inventing another controller update. Zero rates hold the command in that direction.
 
 ## Run locally
 
