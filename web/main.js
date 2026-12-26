@@ -1,6 +1,6 @@
 import init, { PlantModel, Settings, simulate } from "./pkg/pidstack_playground.js";
 
-const ROW_SIZE = 6;
+const ROW_SIZE = 7;
 const fields = [
   ["kp", "Proportional gain (Kp)", 0, 20, 0.1, "gains"],
   ["ki", "Integral gain (Ki)", 0, 20, 0.1, "gains"],
@@ -60,6 +60,17 @@ for (const [key, title, min, max, step, group] of fields) {
 }
 const antiWindup = document.querySelector("#anti_windup");
 const derivative = document.querySelector("#derivative_on_measurement");
+const feedforward = document.querySelector("#feedforward_enabled");
+
+function updateFeedforwardControls() {
+  const equation = document.querySelector("#ff-equation");
+  equation.hidden = !feedforward.checked;
+  equation.textContent = referenceMode.value === "step" ? "uFF = r (static term only)"
+    : plantModel.value === "second-order" ? "uFF = r + (2ζ/ωₙ)ṙ + r̈/ωₙ²"
+    : "uFF = r + τṙ";
+  document.querySelector("#ff-legend").hidden = !feedforward.checked;
+  document.querySelector("#ff-sample").hidden = !feedforward.checked;
+}
 
 function updatePlantControls() {
   const secondOrder = plantModel.value === "second-order";
@@ -98,10 +109,12 @@ function defaults() {
     for (const [key, { number, slider }] of controls) number.value = slider.value = settings[key];
     antiWindup.value = settings.anti_windup ? "partial" : "none";
     derivative.checked = settings.derivative_on_measurement;
+    feedforward.checked = settings.feedforward_enabled;
     plantModel.value = settings.plant_model === PlantModel.SecondOrder ? "second-order" : "first-order";
     referenceMode.value = settings.profile_enabled ? "profile" : "step";
     updatePlantControls();
     updateProfileControls();
+    updateFeedforwardControls();
   } finally { settings.free(); }
 }
 
@@ -194,7 +207,7 @@ function inspectSample(index) {
   const count = currentData.length / ROW_SIZE;
   index = Math.max(0, Math.min(count - 1, index));
   sampleTime.value = index;
-  const [time, reference, output, command, velocity, acceleration] =
+  const [time, reference, output, command, velocity, acceleration, ff] =
     currentData.subarray(index * ROW_SIZE, (index + 1) * ROW_SIZE);
   document.querySelector("#sample-label").textContent = time.toFixed(2) + " s";
   document.querySelector("#sample-reference").textContent = reference.toFixed(3);
@@ -202,6 +215,7 @@ function inspectSample(index) {
   document.querySelector("#sample-command").textContent = command.toFixed(3);
   document.querySelector("#sample-velocity").textContent = velocity.toFixed(3);
   document.querySelector("#sample-acceleration").textContent = acceleration.toFixed(3);
+  document.querySelector("#sample-ff").textContent = ff.toFixed(3);
   sampleTime.setAttribute("aria-valuetext", time.toFixed(2) + " seconds");
   for (const { px, py, cursor, points, series } of plots.values()) {
     const x = px(time);
@@ -233,6 +247,7 @@ function render() {
   updatePresets();
   updatePlantControls();
   updateProfileControls();
+  updateFeedforwardControls();
   if (!form.checkValidity()) {
     error.textContent = "Enter values within the displayed ranges.";
     error.hidden = false;
@@ -244,6 +259,7 @@ function render() {
       if (!number.disabled) settings[key] = number.valueAsNumber;
     }
     settings.profile_enabled = referenceMode.value === "profile";
+    settings.feedforward_enabled = feedforward.checked;
     settings.plant_model = plantModel.value === "second-order" ? PlantModel.SecondOrder : PlantModel.FirstOrder;
     settings.anti_windup = antiWindup.value === "partial";
     settings.derivative_on_measurement = derivative.checked;
@@ -258,9 +274,9 @@ function render() {
     ];
     if (settings.profile_enabled) responseSeries.unshift({ value: target, cls: "series-goal" });
     draw(document.querySelector("#response-plot"), data, responseSeries, null, disturbance);
-    draw(document.querySelector("#command-plot"), data, [
-      { col: 3, cls: "series-command", step: true }
-    ], limit, disturbance);
+    const commandSeries = [{ col: 3, cls: "series-command", step: true }];
+    if (settings.feedforward_enabled) commandSeries.unshift({ col: 6, cls: "series-feedforward", step: true });
+    draw(document.querySelector("#command-plot"), data, commandSeries, limit, disturbance);
     if (settings.profile_enabled) {
       draw(document.querySelector("#velocity-plot"), data, [
         { col: 4, cls: "series-velocity" }
@@ -271,12 +287,16 @@ function render() {
     }
     inspectSample(sampleTime.valueAsNumber);
     const final = data[data.length - ROW_SIZE + 2];
-    let peak = 0, saturated = 0;
+    let peak = 0, saturated = 0, squaredError = 0;
     for (let i = 0; i < data.length; i += ROW_SIZE) {
       peak = Math.max(peak, Math.sign(target) * data[i + 2]);
-      if (i < data.length - ROW_SIZE && Math.abs(data[i + 3]) >= limit - 1e-9) saturated++;
+      if (i < data.length - ROW_SIZE) {
+        if (Math.abs(data[i + 3]) >= limit - 1e-9) saturated++;
+        squaredError += (data[i + 1] - data[i + 2]) ** 2;
+      }
     }
     document.querySelector("#final-error").textContent = (target - final).toFixed(3);
+    document.querySelector("#tracking-rmse").textContent = Math.sqrt(squaredError / (data.length / ROW_SIZE - 1)).toFixed(3);
     document.querySelector("#overshoot").textContent = target === 0 ? "—" : `${Math.max(0, (peak / Math.abs(target) - 1) * 100).toFixed(1)}%`;
     document.querySelector("#saturation").textContent = `${(100 * saturated / (data.length / ROW_SIZE - 1)).toFixed(1)}%`;
     error.hidden = true;

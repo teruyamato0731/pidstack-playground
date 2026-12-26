@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import init, { PlantModel, Settings, simulate } from "../dist/pkg/pidstack_playground.js";
 
-const ROW_SIZE = 6;
+const ROW_SIZE = 7;
 
 await init({ module_or_path: await readFile(new URL("../dist/pkg/pidstack_playground_bg.wasm", import.meta.url)) });
 
@@ -69,6 +69,36 @@ test("the actual Wasm controller wraps the profiled reference and limits", () =>
     assert.equal(data[data.length - ROW_SIZE + 1], settings.target);
     settings.max_velocity = 0;
     assert.throws(() => simulate(settings));
+  } finally {
+    settings.free();
+  }
+});
+
+test("model feedforward is exposed through Wasm and clipped with total feedback", () => {
+  const settings = new Settings();
+  try {
+    settings.profile_enabled = true;
+    settings.feedforward_enabled = true;
+    settings.kp = settings.ki = settings.kd = 0;
+    settings.output_limit = 0.4;
+    for (const plant of [PlantModel.FirstOrder, PlantModel.SecondOrder]) {
+      settings.plant_model = plant;
+      const data = simulate(settings);
+      let clipped = false;
+      for (let i = 0; i < data.length; i += ROW_SIZE) {
+        const r = data[i + 1], v = data[i + 4], a = data[i + 5];
+        const expected = plant === PlantModel.FirstOrder
+          ? r + settings.plant_tau * v
+          : r + 2 * settings.plant_damping / settings.plant_omega * v + a / settings.plant_omega ** 2;
+        assert.ok(Math.abs(data[i + 6] - expected) < 1e-12);
+        assert.ok(Math.abs(data[i + 3] - Math.max(-0.4, Math.min(0.4, expected))) < 1e-12);
+        clipped ||= Math.abs(expected) > 0.4;
+      }
+      assert.ok(clipped);
+    }
+    settings.feedforward_enabled = false;
+    const disabled = simulate(settings);
+    for (let i = 6; i < disabled.length; i += ROW_SIZE) assert.equal(disabled[i], 0);
   } finally {
     settings.free();
   }

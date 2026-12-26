@@ -88,7 +88,7 @@ legend { font-size: .78rem; font-weight: 750; color: var(--text); padding: 0 .45
 .check input { accent-color: var(--accent); }
 .error { color: var(--error); font-size: .81rem; line-height: 1.4; }
 .results { display: grid; gap: .8rem; min-width: 0; }
-.metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .7rem; }
+.metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .7rem; }
 .metric { padding: .75rem .9rem; }
 .metric span, .metric small { display: block; color: var(--muted); font-size: .73rem; }
 .metric strong { display: block; color: var(--text); font-size: clamp(1.35rem, 2.3vw, 1.95rem); margin: .18rem 0; font-variant-numeric: tabular-nums; letter-spacing: -.04em; line-height: 1.15; }
@@ -103,14 +103,16 @@ legend { font-size: .78rem; font-weight: 750; color: var(--text); padding: 0 .45
 .reference, .series-reference { color: var(--reference); stroke: var(--reference); }
 .response, .series-response { color: var(--response); stroke: var(--response); }
 .command, .series-command { color: var(--command); stroke: var(--command); }
+.feedforward, .series-feedforward { color: var(--reference); stroke: var(--reference); }
+.ff-equation { font: .73rem ui-monospace, monospace; color: var(--muted); margin: .35rem 0 0; }
 .bound, .series-bound { color: var(--bound); stroke: var(--bound); }
-.key.reference::before, .key.goal::before, .key.bound::before { background: none; border-top: 2px dashed currentColor; }
+.key.reference::before, .key.goal::before, .key.bound::before, .key.feedforward::before { background: none; border-top: 2px dashed currentColor; }
 .plot svg { width: 100%; display: block; margin-top: .5rem; cursor: crosshair; }
 .gridline { stroke: var(--grid); stroke-width: 1; vector-effect: non-scaling-stroke; }
 .zero-line { stroke: var(--bound); stroke-opacity: .38; stroke-width: 1; }
 .axis-label { fill: var(--muted); font-size: 10.5px; font-variant-numeric: tabular-nums; }
-.series-reference, .series-response, .series-command, .series-bound, .series-goal, .series-velocity, .series-acceleration { fill: none; stroke-width: 2; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
-.series-reference, .series-bound, .series-goal { stroke-dasharray: 5 4; stroke-width: 1.35; }
+.series-reference, .series-response, .series-command, .series-bound, .series-goal, .series-velocity, .series-acceleration, .series-feedforward { fill: none; stroke-width: 2; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.series-reference, .series-bound, .series-goal, .series-feedforward { stroke-dasharray: 5 4; stroke-width: 1.35; }
 .disturbance { stroke: var(--bound); stroke-dasharray: 3 4; stroke-width: 1; }
 .cursor-line { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; pointer-events: none; }
 .cursor-point { fill: var(--panel); stroke-width: 2; vector-effect: non-scaling-stroke; pointer-events: none; }
@@ -120,6 +122,7 @@ legend { font-size: .78rem; font-weight: 750; color: var(--text); padding: 0 .45
 .point-reference { stroke: var(--reference); }
 .point-response { stroke: var(--response); }
 .point-command { stroke: var(--command); }
+.point-feedforward { stroke: var(--reference); }
 .motion-plots { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .8rem; }
 .inspector { padding: .8rem .9rem; }
 .inspect-top { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 1rem; }
@@ -136,7 +139,10 @@ legend { font-size: .78rem; font-weight: 750; color: var(--text); padding: 0 .45
 .model span:not(.section-tag) { color: var(--muted); font-size: .7rem; }
 footer { color: var(--muted); font-size: .75rem; margin-top: 1.1rem; line-height: 1.5; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-@media (max-width: 1100px) { .motion-plots { grid-template-columns: 1fr; } }
+@media (max-width: 1100px) {
+  .motion-plots { grid-template-columns: 1fr; }
+  .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 @media (max-width: 800px) {
   .workspace { grid-template-columns: 1fr; }
   .intro { align-items: flex-start; flex-wrap: wrap; }

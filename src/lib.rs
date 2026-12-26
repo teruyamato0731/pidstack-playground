@@ -2,15 +2,17 @@
 //! This simulation is educational and is not a physical actuator interface.
 
 use pidstack::{
-    AntiWindup, Controller, ControllerConfig, PidConfig, ProfileReference, Range,
-    TrapezoidalProfiler, TrapezoidalProfilerConfig,
+    AntiWindup, Controller, ControllerBuilder, ControllerConfig, DirectReference, Feedforward,
+    PidConfig, ProfileReference, Range, ReferenceGenerator, TrapezoidalProfiler,
+    TrapezoidalProfilerConfig,
 };
+use std::cell::Cell;
 use wasm_bindgen::prelude::*;
 
 const DT: f64 = 0.02;
 const STEPS: usize = 500;
 const DISTURBANCE_STEP: usize = 250;
-const ROW_SIZE: usize = 6;
+const ROW_SIZE: usize = 7;
 
 /// Supported unit-static-gain educational plant models.
 #[wasm_bindgen]
@@ -30,6 +32,7 @@ pub struct Settings {
     pub tau_d: f64,
     pub target: f64,
     pub profile_enabled: bool,
+    pub feedforward_enabled: bool,
     pub max_velocity: f64,
     pub max_acceleration: f64,
     pub output_limit: f64,
@@ -51,6 +54,7 @@ impl Default for Settings {
             tau_d: 0.05,
             target: 1.0,
             profile_enabled: false,
+            feedforward_enabled: false,
             max_velocity: 1.0,
             max_acceleration: 2.0,
             output_limit: 2.0,
@@ -141,12 +145,26 @@ impl SecondOrderStep {
     }
 }
 
+// Continuous-time inverse of the nominal unit-static-gain plant. The
+// returned contribution is before total-command limits and zero-order hold.
+fn model_feedforward(settings: Settings, reference: ProfileReference<f64>) -> f64 {
+    match settings.plant_model {
+        PlantModel::FirstOrder => reference.position + settings.plant_tau * reference.velocity,
+        PlantModel::SecondOrder => {
+            reference.position
+                + 2.0 * settings.plant_damping / settings.plant_omega * reference.velocity
+                + reference.acceleration / settings.plant_omega.powi(2)
+        }
+    }
+}
+
 /// Rows [time, applied reference position, measured response, held command,
-/// reference velocity, reference acceleration].
+/// reference velocity, reference acceleration, raw feedforward contribution].
 /// At each interval start the Controller advances its reference by DT, then
 /// applies that sample for the following held-command interval. The final row
 /// repeats the last applied reference and command without another update.
 /// Direct mode uses zero placeholders for reference velocity and acceleration.
+/// With feedforward disabled the raw contribution is zero.
 pub fn simulate_response(settings: Settings) -> Result<Vec<f64>, &'static str> {
     settings.validate()?;
     let config = ControllerConfig {
@@ -171,43 +189,69 @@ pub fn simulate_response(settings: Settings) -> Result<Vec<f64>, &'static str> {
         AntiWindup::None
     };
     let builder = Controller::builder(config).anti_windup(anti_windup);
+    // Record the actual value evaluated by the Controller, not a second
+    // independently evaluated feedforward command.
+    let last_ff = Cell::new(0.0);
     if settings.profile_enabled {
         let profiler = TrapezoidalProfiler::new(TrapezoidalProfilerConfig {
             max_velocity: settings.max_velocity,
             max_acceleration: settings.max_acceleration,
         })
         .map_err(|_| "Invalid motion profile")?;
-        let mut controller = builder
-            .profiler(profiler)
-            .build()
-            .map_err(|_| "Invalid PID configuration")?;
-        controller.reset(0.0, 0.0, 0.0);
-        controller.set_target(settings.target);
-        simulate_plant(settings, |y| {
-            let command = controller.update(y, DT);
-            (controller.profiler().reference(), command)
-        })
+        let builder = builder.profiler(profiler);
+        let sample = |p: &TrapezoidalProfiler<f64>| p.reference();
+        if settings.feedforward_enabled {
+            let builder = builder.feedforward(|r: ProfileReference<f64>, _dt| {
+                let ff = model_feedforward(settings, r);
+                last_ff.set(ff);
+                ff
+            });
+            simulate_controller(settings, builder, sample, &last_ff)
+        } else {
+            simulate_controller(settings, builder, sample, &last_ff)
+        }
     } else {
-        let mut controller = builder.build().map_err(|_| "Invalid PID configuration")?;
-        controller.reset(0.0, 0.0, 0.0);
-        controller.set_target(settings.target);
-        simulate_plant(settings, |y| {
-            let command = controller.update(y, DT);
-            (
-                ProfileReference {
-                    position: settings.target,
-                    velocity: 0.0,
-                    acceleration: 0.0,
-                },
-                command,
-            )
-        })
+        // A direct step has no finite velocity/acceleration at the jump.
+        // Use the static contribution alone rather than differentiating it.
+        let sample = |_: &DirectReference| ProfileReference {
+            position: settings.target,
+            velocity: 0.0,
+            acceleration: 0.0,
+        };
+        if settings.feedforward_enabled {
+            let builder = builder.feedforward(|target: f64, _dt| {
+                last_ff.set(target);
+                target
+            });
+            simulate_controller(settings, builder, sample, &last_ff)
+        } else {
+            simulate_controller(settings, builder, sample, &last_ff)
+        }
     }
+}
+
+fn simulate_controller<P, F>(
+    settings: Settings,
+    builder: ControllerBuilder<f64, P, F>,
+    sample: impl Fn(&P) -> ProfileReference<f64>,
+    last_ff: &Cell<f64>,
+) -> Result<Vec<f64>, &'static str>
+where
+    P: ReferenceGenerator<f64>,
+    F: Feedforward<f64, P::Reference>,
+{
+    let mut controller = builder.build().map_err(|_| "Invalid PID configuration")?;
+    controller.reset(0.0, 0.0, 0.0);
+    controller.set_target(settings.target);
+    simulate_plant(settings, |y| {
+        let command = controller.update(y, DT);
+        (sample(controller.profiler()), command, last_ff.get())
+    })
 }
 
 fn simulate_plant(
     settings: Settings,
-    mut update: impl FnMut(f64) -> (ProfileReference<f64>, f64),
+    mut update: impl FnMut(f64) -> (ProfileReference<f64>, f64, f64),
 ) -> Result<Vec<f64>, &'static str> {
     // Exact zero-order-hold transitions for both plants.
     let alpha = -(-DT / settings.plant_tau).exp_m1();
@@ -216,10 +260,11 @@ fn simulate_plant(
     let mut velocity = 0.0;
     let mut samples = Vec::with_capacity((STEPS + 1) * ROW_SIZE);
     let mut command = 0.0;
+    let mut ff = 0.0;
     let mut reference = ProfileReference::default();
     for step in 0..STEPS {
         let t = step as f64 * DT;
-        (reference, command) = update(y);
+        (reference, command, ff) = update(y);
         samples.extend_from_slice(&[
             t,
             reference.position,
@@ -227,6 +272,7 @@ fn simulate_plant(
             command,
             reference.velocity,
             reference.acceleration,
+            ff,
         ]);
         let disturbance = if step >= DISTURBANCE_STEP {
             settings.disturbance
@@ -239,7 +285,7 @@ fn simulate_plant(
                 (y, velocity) = second.advance(y, velocity, command + disturbance);
             }
         }
-        if !y.is_finite() || !velocity.is_finite() || !command.is_finite() {
+        if !y.is_finite() || !velocity.is_finite() || !command.is_finite() || !ff.is_finite() {
             return Err("The simulation exceeded the representable range.");
         }
     }
@@ -250,6 +296,7 @@ fn simulate_plant(
         command,
         reference.velocity,
         reference.acceleration,
+        ff,
     ]);
     Ok(samples)
 }
@@ -279,7 +326,7 @@ mod tests {
             assert_eq!(row[1], 1.0);
             assert_eq!(row[2], 0.0);
             assert_eq!(row[3], 0.0);
-            assert_eq!(&row[4..], &[0.0, 0.0]);
+            assert_eq!(&row[4..], &[0.0, 0.0, 0.0]);
         }
     }
 
@@ -413,6 +460,88 @@ mod tests {
             );
             assert_eq!(last[1], target);
             assert_eq!(last[4], 0.0);
+        }
+    }
+
+    #[test]
+    fn model_ff_uses_the_actual_profile_sample_and_total_command_bounds() {
+        for plant in [PlantModel::FirstOrder, PlantModel::SecondOrder] {
+            for target in [-1.0, 1.0] {
+                let settings = Settings {
+                    kp: 0.0,
+                    ki: 0.0,
+                    kd: 0.0,
+                    plant_model: plant,
+                    target,
+                    profile_enabled: true,
+                    feedforward_enabled: true,
+                    output_limit: 0.4,
+                    ..Settings::default()
+                };
+                let data = simulate_response(settings).unwrap();
+                let mut clipped = false;
+                for row in data.chunks_exact(ROW_SIZE) {
+                    let [r, v, a] = [row[1], row[4], row[5]];
+                    let expected = match plant {
+                        PlantModel::FirstOrder => v * settings.plant_tau + r,
+                        PlantModel::SecondOrder => {
+                            (a + 2.0 * settings.plant_damping * settings.plant_omega * v
+                                + settings.plant_omega * settings.plant_omega * r)
+                                / (settings.plant_omega * settings.plant_omega)
+                        }
+                    };
+                    assert!((row[6] - expected).abs() < 1e-12);
+                    assert!((row[3] - expected.clamp(-0.4, 0.4)).abs() < 1e-12);
+                    clipped |= expected.abs() > 0.4;
+                }
+                assert!(clipped);
+                assert_eq!(data[STEPS * ROW_SIZE + 6], data[(STEPS - 1) * ROW_SIZE + 6]);
+            }
+        }
+    }
+
+    #[test]
+    fn direct_ff_uses_scalar_target_without_step_derivatives() {
+        let settings = Settings {
+            kp: 0.0,
+            ki: 0.0,
+            kd: 0.0,
+            target: -1.5,
+            feedforward_enabled: true,
+            ..Settings::default()
+        };
+        let data = simulate_response(settings).unwrap();
+        for row in data.chunks_exact(ROW_SIZE) {
+            assert_eq!(row[3], -1.5);
+            assert_eq!(&row[4..], &[0.0, 0.0, -1.5]);
+        }
+    }
+
+    #[test]
+    fn nominal_model_ff_improves_profile_tracking_in_representative_cases() {
+        for plant_model in [PlantModel::FirstOrder, PlantModel::SecondOrder] {
+            let settings = Settings {
+                plant_model,
+                profile_enabled: true,
+                max_velocity: 0.5,
+                max_acceleration: 1.0,
+                output_limit: 20.0,
+                ..Settings::default()
+            };
+            let feedback = simulate_response(settings).unwrap();
+            let combined = simulate_response(Settings {
+                feedforward_enabled: true,
+                ..settings
+            })
+            .unwrap();
+            let squared_error = |rows: &[f64]| {
+                rows.chunks_exact(ROW_SIZE)
+                    .take(STEPS)
+                    .map(|r| (r[1] - r[2]).powi(2))
+                    .sum::<f64>()
+            };
+            assert!(feedback.chunks_exact(ROW_SIZE).all(|r| r[6] == 0.0));
+            assert!(squared_error(&combined) < squared_error(&feedback));
         }
     }
 
