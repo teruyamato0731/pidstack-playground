@@ -14,7 +14,7 @@ const STEPS: usize = 500;
 const DISTURBANCE_STEP: usize = 250;
 const ROW_SIZE: usize = 7;
 
-/// Supported unit-static-gain educational plant models.
+/// Supported educational plant models.
 #[wasm_bindgen]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PlantModel {
@@ -40,9 +40,15 @@ pub struct Settings {
     pub rise_rate: f64,
     pub fall_rate: f64,
     pub plant_model: PlantModel,
+    pub plant_gain: f64,
     pub plant_tau: f64,
     pub plant_omega: f64,
     pub plant_damping: f64,
+    pub separate_ff_model: bool,
+    pub ff_gain: f64,
+    pub ff_tau: f64,
+    pub ff_omega: f64,
+    pub ff_damping: f64,
     pub disturbance: f64,
     pub anti_windup: bool,
     pub derivative_on_measurement: bool,
@@ -65,9 +71,15 @@ impl Default for Settings {
             rise_rate: 1.0,
             fall_rate: 2.0,
             plant_model: PlantModel::FirstOrder,
+            plant_gain: 1.0,
             plant_tau: 1.0,
             plant_omega: 2.0,
             plant_damping: 0.3,
+            separate_ff_model: false,
+            ff_gain: 1.0,
+            ff_tau: 1.0,
+            ff_omega: 2.0,
+            ff_damping: 0.3,
             disturbance: 0.0,
             anti_windup: true,
             derivative_on_measurement: true,
@@ -84,6 +96,17 @@ impl Settings {
 }
 
 impl Settings {
+    // Use the actual parameters by default; opt into an independent nominal model.
+    fn nominal_model(mut self) -> Self {
+        if self.separate_ff_model {
+            self.plant_gain = self.ff_gain;
+            self.plant_tau = self.ff_tau;
+            self.plant_omega = self.ff_omega;
+            self.plant_damping = self.ff_damping;
+        }
+        self
+    }
+
     fn validate(self) -> Result<(), &'static str> {
         let ranges = [
             (self.kp, 0.0, 20.0),
@@ -96,9 +119,14 @@ impl Settings {
             (self.output_limit, 0.05, 20.0),
             (self.rise_rate, 0.0, 20.0),
             (self.fall_rate, 0.0, 20.0),
+            (self.plant_gain, 0.25, 4.0),
             (self.plant_tau, 0.05, 5.0),
             (self.plant_omega, 0.25, 12.0),
             (self.plant_damping, 0.0, 2.0),
+            (self.ff_gain, 0.25, 4.0),
+            (self.ff_tau, 0.05, 5.0),
+            (self.ff_omega, 0.25, 12.0),
+            (self.ff_damping, 0.0, 2.0),
             (self.disturbance, -5.0, 5.0),
         ];
         if ranges
@@ -153,17 +181,18 @@ impl SecondOrderStep {
     }
 }
 
-// Continuous-time inverse of the nominal unit-static-gain plant. The
+// Continuous-time inverse of the nominal plant. The
 // returned contribution is before total-command limits and zero-order hold.
 fn model_feedforward(settings: Settings, reference: ProfileReference<f64>) -> f64 {
-    match settings.plant_model {
+    let numerator = match settings.plant_model {
         PlantModel::FirstOrder => reference.position + settings.plant_tau * reference.velocity,
         PlantModel::SecondOrder => {
             reference.position
                 + 2.0 * settings.plant_damping / settings.plant_omega * reference.velocity
                 + reference.acceleration / settings.plant_omega.powi(2)
         }
-    }
+    };
+    numerator / settings.plant_gain
 }
 
 /// Rows [time, applied reference position, measured response, held command,
@@ -200,6 +229,7 @@ pub fn simulate_response(settings: Settings) -> Result<Vec<f64>, &'static str> {
     // Record the actual value evaluated by the Controller, not a second
     // independently evaluated feedforward command.
     let last_ff = Cell::new(0.0);
+    let nominal = settings.nominal_model();
     if settings.profile_enabled {
         let profiler = TrapezoidalProfiler::new(TrapezoidalProfilerConfig {
             max_velocity: settings.max_velocity,
@@ -210,7 +240,7 @@ pub fn simulate_response(settings: Settings) -> Result<Vec<f64>, &'static str> {
         let sample = |p: &TrapezoidalProfiler<f64>| p.reference();
         if settings.feedforward_enabled {
             let builder = builder.feedforward(|r: ProfileReference<f64>, _dt| {
-                let ff = model_feedforward(settings, r);
+                let ff = model_feedforward(nominal, r);
                 last_ff.set(ff);
                 ff
             });
@@ -228,8 +258,9 @@ pub fn simulate_response(settings: Settings) -> Result<Vec<f64>, &'static str> {
         };
         if settings.feedforward_enabled {
             let builder = builder.feedforward(|target: f64, _dt| {
-                last_ff.set(target);
-                target
+                let ff = target / nominal.plant_gain;
+                last_ff.set(ff);
+                ff
             });
             simulate_controller(settings, builder, sample, &last_ff)
         } else {
@@ -311,10 +342,11 @@ fn simulate_plant(
         } else {
             0.0
         };
+        let input = settings.plant_gain * (command + disturbance);
         match settings.plant_model {
-            PlantModel::FirstOrder => y += alpha * (command + disturbance - y),
+            PlantModel::FirstOrder => y += alpha * (input - y),
             PlantModel::SecondOrder => {
-                (y, velocity) = second.advance(y, velocity, command + disturbance);
+                (y, velocity) = second.advance(y, velocity, input);
             }
         }
         if !y.is_finite() || !velocity.is_finite() || !command.is_finite() || !ff.is_finite() {
@@ -647,10 +679,125 @@ mod tests {
     }
 
     #[test]
+    fn separate_nominal_model_uses_its_own_coefficients_for_both_plants() {
+        for plant_model in [PlantModel::FirstOrder, PlantModel::SecondOrder] {
+            let settings = Settings {
+                plant_model,
+                plant_gain: 0.5,
+                plant_tau: 1.5,
+                plant_omega: 3.0,
+                plant_damping: 0.7,
+                separate_ff_model: true,
+                ff_gain: 2.0,
+                ff_tau: 0.5,
+                ff_omega: 1.5,
+                ff_damping: 0.2,
+                kp: 0.0,
+                ki: 0.0,
+                kd: 0.0,
+                output_limit: 20.0,
+                profile_enabled: true,
+                feedforward_enabled: true,
+                ..Settings::default()
+            };
+            let data = simulate_response(settings).unwrap();
+            for row in data.chunks_exact(ROW_SIZE) {
+                let [r, v, a] = [row[1], row[4], row[5]];
+                let expected = match plant_model {
+                    PlantModel::FirstOrder => (r + 0.5 * v) / 2.0,
+                    PlantModel::SecondOrder => (r + 0.4 / 1.5 * v + a / 2.25) / 2.0,
+                };
+                assert!((row[6] - expected).abs() < 1e-12);
+                assert!((row[3] - expected).abs() < 1e-12);
+            }
+            let matched = simulate_response(Settings {
+                separate_ff_model: false,
+                ..settings
+            })
+            .unwrap();
+            let explicit_match = simulate_response(Settings {
+                ff_gain: settings.plant_gain,
+                ff_tau: settings.plant_tau,
+                ff_omega: settings.plant_omega,
+                ff_damping: settings.plant_damping,
+                ..settings
+            })
+            .unwrap();
+            assert_eq!(matched, explicit_match);
+            assert_ne!(data, matched);
+            let feedback_only = Settings {
+                feedforward_enabled: false,
+                ..settings
+            };
+            assert_eq!(
+                simulate_response(feedback_only).unwrap(),
+                simulate_response(Settings {
+                    separate_ff_model: false,
+                    ..feedback_only
+                })
+                .unwrap()
+            );
+        }
+    }
+
+    #[test]
+    fn gain_error_and_input_disturbance_leave_residual_error_without_feedback() {
+        let settings = Settings {
+            plant_gain: 0.5,
+            separate_ff_model: true,
+            ff_gain: 1.0,
+            kp: 0.0,
+            ki: 0.0,
+            kd: 0.0,
+            output_limit: 20.0,
+            disturbance: 0.4,
+            feedforward_enabled: true,
+            ..Settings::default()
+        };
+        let mismatch = simulate_response(settings).unwrap();
+        for row in mismatch.chunks_exact(ROW_SIZE) {
+            let time = row[0];
+            let expected = 0.5 * (1.0 - (-time).exp())
+                + 0.2 * (1.0 - (-(time - 5.0).max(0.0)).exp());
+            assert!((row[2] - expected).abs() < 1e-12);
+            assert_eq!(row[6], 1.0);
+        }
+        let correct = simulate_response(Settings {
+            separate_ff_model: false,
+            disturbance: 0.0,
+            ..settings
+        })
+        .unwrap();
+        assert!((correct[STEPS * ROW_SIZE + 2] - 1.0).abs() < 0.001);
+        assert_eq!(correct[6], 2.0);
+        let compensated = simulate_response(Settings {
+            kp: 2.0,
+            ki: 1.0,
+            ..settings
+        })
+        .unwrap();
+        let final_error = |data: &[f64]| (1.0 - data[STEPS * ROW_SIZE + 2]).abs();
+        assert!(final_error(&compensated) < final_error(&mismatch));
+        assert!(final_error(&compensated) < 0.1);
+    }
+
+    #[test]
     fn rejects_nonfinite_or_invalid_settings() {
         for settings in [
             Settings {
                 kp: f64::NAN,
+                ..Settings::default()
+            },
+            Settings {
+                plant_gain: 0.0,
+                ..Settings::default()
+            },
+            Settings {
+                ff_gain: f64::NAN,
+                ..Settings::default()
+            },
+            Settings {
+                ff_omega: 0.0,
                 ..Settings::default()
             },
             Settings {

@@ -10,10 +10,15 @@ const fields = [
   ["max_velocity", "Max velocity (units/s)", 0.1, 5, 0.1, "reference-settings"],
   ["max_acceleration", "Max acceleration (units/s²)", 0.1, 10, 0.1, "reference-settings"],
   ["output_limit", "Output limit ±", 0.05, 20, 0.05, "plant"],
+  ["plant_gain", "Plant static gain G", 0.25, 4, 0.05, "plant"],
   ["plant_tau", "Plant time constant τ (s)", 0.05, 5, 0.05, "plant"],
   ["plant_omega", "Natural frequency ωₙ (rad/s)", 0.25, 12, 0.25, "plant"],
   ["plant_damping", "Damping ratio ζ", 0, 2, 0.05, "plant"],
   ["disturbance", "Plant input disturbance", -5, 5, 0.1, "plant"],
+  ["ff_gain", "Nominal gain Ĝ", 0.25, 4, 0.05, "ff-model-settings"],
+  ["ff_tau", "Nominal time constant τ̂ (s)", 0.05, 5, 0.05, "ff-model-settings"],
+  ["ff_omega", "Nominal frequency ω̂ₙ (rad/s)", 0.25, 12, 0.25, "ff-model-settings"],
+  ["ff_damping", "Nominal damping ζ̂", 0, 2, 0.05, "ff-model-settings"],
   ["rise_rate", "Max rise rate (units/s)", 0, 20, 0.1, "slew-settings"],
   ["fall_rate", "Max fall rate (units/s)", 0, 20, 0.1, "slew-settings"],
 ];
@@ -64,6 +69,7 @@ const antiWindup = document.querySelector("#anti_windup");
 const derivative = document.querySelector("#derivative_on_measurement");
 const feedforward = document.querySelector("#feedforward_enabled");
 const outputSlew = document.querySelector("#output_slew_enabled");
+const separateFf = document.querySelector("#separate_ff_model");
 
 function updateSlewControls() {
   const enabled = outputSlew.checked;
@@ -79,10 +85,25 @@ function updateSlewControls() {
 
 function updateFeedforwardControls() {
   const equation = document.querySelector("#ff-equation");
-  equation.hidden = !feedforward.checked;
-  equation.textContent = referenceMode.value === "step" ? "uFF = r (static term only)"
-    : plantModel.value === "second-order" ? "uFF = r + (2ζ/ωₙ)ṙ + r̈/ωₙ²"
-    : "uFF = r + τṙ";
+  const enabled = feedforward.checked;
+  const separate = enabled && separateFf.checked;
+  const profiled = referenceMode.value === "profile";
+  const secondOrder = plantModel.value === "second-order";
+  equation.hidden = !enabled;
+  equation.textContent = (profiled
+    ? secondOrder ? "uFF = (r + (2ζ̂/ω̂ₙ)ṙ + r̈/ω̂ₙ²) / Ĝ" : "uFF = (r + τ̂ṙ) / Ĝ"
+    : "uFF = r / Ĝ (static term only)") + (separate ? " · separate model" : " · matched model");
+  document.querySelector("#ff-model-toggle").hidden = !enabled;
+  separateFf.disabled = !enabled;
+  document.querySelector("#ff-model-settings").hidden = !separate;
+  for (const [key, active] of [
+    ["ff_gain", separate], ["ff_tau", separate && profiled && !secondOrder],
+    ["ff_omega", separate && profiled && secondOrder], ["ff_damping", separate && profiled && secondOrder],
+  ]) {
+    const { number, slider, container } = controls.get(key);
+    container.hidden = !active;
+    number.disabled = slider.disabled = !active;
+  }
   document.querySelector("#ff-legend").hidden = !feedforward.checked;
   document.querySelector("#ff-sample").hidden = !feedforward.checked;
 }
@@ -97,8 +118,8 @@ function updatePlantControls() {
     number.disabled = slider.disabled = !active;
   }
   document.querySelector("#model-equation").textContent = secondOrder
-    ? "ÿ + 2ζωₙẏ + ωₙ²y = ωₙ²(u + d)"
-    : "τẏ + y = u + d";
+    ? "ÿ + 2ζωₙẏ + ωₙ²y = ωₙ²G(u + d)"
+    : "τẏ + y = G(u + d)";
 }
 
 function updateProfileControls() {
@@ -125,6 +146,7 @@ function defaults() {
     antiWindup.value = settings.anti_windup ? "partial" : "none";
     derivative.checked = settings.derivative_on_measurement;
     feedforward.checked = settings.feedforward_enabled;
+    separateFf.checked = settings.separate_ff_model;
     outputSlew.checked = settings.output_slew_enabled;
     plantModel.value = settings.plant_model === PlantModel.SecondOrder ? "second-order" : "first-order";
     referenceMode.value = settings.profile_enabled ? "profile" : "step";
@@ -287,6 +309,7 @@ function render() {
     }
     settings.profile_enabled = referenceMode.value === "profile";
     settings.feedforward_enabled = feedforward.checked;
+    settings.separate_ff_model = feedforward.checked && separateFf.checked;
     settings.output_slew_enabled = outputSlew.checked;
     settings.plant_model = plantModel.value === "second-order" ? PlantModel.SecondOrder : PlantModel.FirstOrder;
     settings.anti_windup = antiWindup.value === "partial";

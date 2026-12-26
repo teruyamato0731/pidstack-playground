@@ -139,3 +139,37 @@ test("the actual Wasm controller applies asymmetric output slew with and without
     settings.free();
   }
 });
+
+test("separate nominal gain gives a tracking offset through the actual Wasm", () => {
+  const settings = new Settings();
+  try {
+    settings.kp = settings.ki = settings.kd = 0;
+    settings.feedforward_enabled = true;
+    settings.plant_gain = 0.5;
+    const matched = simulate(settings);
+    assert.equal(matched[6], 2);
+    assert.ok(Math.abs(1 - matched[matched.length - ROW_SIZE + 2]) < 0.001);
+    settings.separate_ff_model = true;
+    const mismatched = simulate(settings);
+    assert.equal(mismatched[6], 1);
+    assert.ok(Math.abs(0.5 - mismatched[mismatched.length - ROW_SIZE + 2]) < 0.001);
+    settings.kp = 2;
+    settings.ki = 1;
+    const compensated = simulate(settings);
+    assert.ok(Math.abs(1 - compensated[compensated.length - ROW_SIZE + 2]) < 0.1);
+    settings.profile_enabled = true;
+    settings.plant_model = PlantModel.SecondOrder;
+    settings.ff_gain = 2;
+    settings.ff_omega = 1.5;
+    settings.ff_damping = 0.2;
+    const profiled = simulate(settings);
+    for (let i = 0; i < profiled.length; i += ROW_SIZE) {
+      const expected = (profiled[i + 1] + 0.4 / 1.5 * profiled[i + 4] + profiled[i + 5] / 2.25) / 2;
+      assert.ok(Math.abs(profiled[i + 6] - expected) < 1e-12);
+    }
+    settings.ff_gain = 0;
+    assert.throws(() => simulate(settings));
+  } finally {
+    settings.free();
+  }
+});
