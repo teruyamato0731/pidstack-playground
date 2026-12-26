@@ -77,6 +77,22 @@ test("browser loads the Wasm, updates charts, validates values, and resets", asy
     await page.locator("#sample-time").press("Home");
     assert.ok(Number(await page.locator("#sample-reference").textContent()) < 1);
     assert.ok(Number(await page.locator("#sample-velocity").textContent()) > 0);
+    const noFF = await response.getAttribute("d");
+    const noFFError = Number(await page.locator("#tracking-rmse").textContent());
+    assert.ok(!(await page.locator("#ff-legend").isVisible()));
+    await page.locator("#feedforward_enabled").check();
+    assert.ok(await page.locator("#ff-legend").isVisible());
+    assert.equal(await page.locator("#command-plot .series-feedforward").count(), 1);
+    assert.ok(await page.locator("#ff-sample").isVisible());
+    assert.ok(Number(await page.locator("#sample-ff").textContent()) > 0);
+    assert.notEqual(await response.getAttribute("d"), noFF);
+    assert.ok(Number(await page.locator("#tracking-rmse").textContent()) < noFFError);
+    await page.locator("#plant_model").selectOption("second-order");
+    assert.ok((await page.locator("#ff-equation").textContent()).includes("ωₙ"));
+    await page.locator("#plant_model").selectOption("first-order");
+    await page.locator("#feedforward_enabled").uncheck();
+    assert.equal(await response.getAttribute("d"), noFF);
+    assert.equal(await page.locator("#command-plot .series-feedforward").count(), 0);
     await page.locator("#max_velocity").fill("0");
     assert.ok(await page.locator("#error").isVisible());
     await page.locator("#reference_mode").selectOption("step");
@@ -110,6 +126,7 @@ test("browser loads the Wasm, updates charts, validates values, and resets", asy
     assert.equal(await page.locator("html").getAttribute("data-theme"), null);
     await page.locator("#plant_model").selectOption("second-order");
     await page.locator("#reference_mode").selectOption("profile");
+    await page.locator("#feedforward_enabled").check();
     for (const width of [1024, 768, 390, 320]) {
       await page.setViewportSize({ width, height: 844 });
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "overflow at " + width);

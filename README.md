@@ -16,7 +16,8 @@
 - First-order lag and second-order oscillator plants; configurable time constant or natural frequency and damping ratio.
 - Adjustable PID gains, derivative filter, anti-windup, command limits and disturbance.
 - Direct goal steps or the real pidstack trapezoidal/triangular motion profiler, with velocity and acceleration limits and separate reference motion plots.
-- Immediate step-response and command plots with error, overshoot and saturation metrics, synchronized sample inspection, and P/PI/PID gain presets.
+- Optional nominal-model feedforward using the actual pidstack Controller, including reference velocity and acceleration in profiled mode.
+- Immediate step-response and command plots with tracking RMSE, final error, overshoot and saturation metrics, synchronized sample inspection, and P/PI/PID gain presets.
 - Responsive control workspace with system, light and dark themes.
 - Static HTML, CSS and JavaScript; no frontend framework or backend service.
 
@@ -26,6 +27,8 @@ The unit-static-gain plants are:
 - Second-order oscillator (mass–spring–damper normalized by its stiffness): `ÿ + 2ζωₙẏ + ωₙ²y = ωₙ²(u + d)`, where ωₙ is the natural angular frequency and ζ is the damping ratio (0 = undamped, 1 = critically damped).
 
 The controller updates every 20 ms. Both plants use an analytic zero-order-hold state transition, including underdamped, critically damped and overdamped second-order dynamics. The direct reference steps at the start; profiled mode starts from zero position and velocity, and uses the reference sample advanced by the Controller at each update for the following held-command interval. The final row repeats the last applied reference and command without advancing again. Profile velocity and acceleration are shown only in profiled mode; they are not derivatives of the direct step. The input disturbance begins at 5 s of a 10 s run. Each settings change recomputes the same simulation from zero initial state. This is an educational model, not a physical controller or safety guarantee.
+
+With model-based feedforward enabled, the direct step uses only the static term `uFF = r`. Profiled mode uses the nominal continuous-time inverse of the selected plant: `uFF = r + τṙ` (first order) or `uFF = r + (2ζ/ωₙ)ṙ + r̈/ωₙ²` (second order). The plant parameters are assumed known exactly. The raw FF curve is before the total PID + FF amplitude limit. Feedback remains active and rejects disturbances; sampling, saturation and model mismatch prevent a guarantee of perfect tracking. Tracking RMSE compares the applied reference with measured output at the 500 control instants (not the final duplicate-reference row).
 
 ## Run locally
 
@@ -62,7 +65,7 @@ npm run test:browser  # Requires installed Google Chrome
 
 Node.js and playwright-core are used only for tests. The static app imports the generated Wasm directly. The Rust tests check the plant solver and boundary conditions, the Node test runs the actual Wasm, and the browser test checks interaction and responsive layout.
 
-This first development stage is for local preview; GitHub Pages publication and its distribution notices, feedforward examples are a future step.
+This first development stage is for local preview; GitHub Pages publication and its distribution notices are future steps.
 
 ## License
 
