@@ -34,6 +34,10 @@ const theme = document.querySelector("#theme");
 const presetButtons = [...document.querySelectorAll("[data-preset]")];
 const presets = { p: [2, 0, 0], pi: [2, 1, 0], pid: [2, 1, 0.1] };
 let currentData = null;
+let currentRun = null;
+let pinnedRun = null;
+const pinRun = document.querySelector("#pin-run");
+const clearRun = document.querySelector("#clear-run");
 const plots = new Map();
 
 function applyTheme(value) {
@@ -188,6 +192,7 @@ function commandRate(data, index) {
 }
 
 function seriesValue(data, index, series) {
+  data = series.data ?? data;
   if (series.rate) return commandRate(data, index);
   return series.col === undefined ? series.value : data[index * ROW_SIZE + series.col];
 }
@@ -264,6 +269,10 @@ function inspectSample(index) {
   document.querySelector("#sample-acceleration").textContent = acceleration.toFixed(3);
   document.querySelector("#sample-ff").textContent = ff.toFixed(3);
   document.querySelector("#sample-slew").textContent = commandRate(currentData, index).toFixed(3);
+  if (pinnedRun) {
+    document.querySelector("#sample-pinned-output").textContent = pinnedRun.data[index * ROW_SIZE + 2].toFixed(3);
+    document.querySelector("#sample-pinned-command").textContent = pinnedRun.data[index * ROW_SIZE + 3].toFixed(3);
+  }
   sampleTime.setAttribute("aria-valuetext", time.toFixed(2) + " seconds");
   for (const { px, py, cursor, points, series } of plots.values()) {
     const x = px(time);
@@ -291,6 +300,75 @@ for (const svg of document.querySelectorAll(".plot svg")) {
 }
 sampleTime.addEventListener("input", () => inspectSample(sampleTime.valueAsNumber));
 
+function runDetails(settings, data) {
+  const target = settings.target;
+  const limit = settings.output_limit;
+  const reference = settings.profile_enabled
+    ? ["profile", target, settings.max_velocity, settings.max_acceleration]
+    : ["step", target];
+  const plant = settings.plant_model === PlantModel.SecondOrder
+    ? ["second order", settings.plant_gain, settings.plant_omega, settings.plant_damping]
+    : ["first order", settings.plant_gain, settings.plant_tau];
+  const nominal = !settings.feedforward_enabled ? "off" : !settings.separate_ff_model ? "matched"
+    : !settings.profile_enabled ? `separate (G=${settings.ff_gain})`
+    : settings.plant_model === PlantModel.SecondOrder
+      ? `separate (G=${settings.ff_gain}, ω=${settings.ff_omega}, ζ=${settings.ff_damping})`
+      : `separate (G=${settings.ff_gain}, τ=${settings.ff_tau})`;
+  const plantText = plant[0] === "second order"
+    ? `${plant[0]}, G=${plant[1]}, ω=${plant[2]}, ζ=${plant[3]}`
+    : `${plant[0]}, G=${plant[1]}, τ=${plant[2]}`;
+  const referenceText = settings.profile_enabled
+    ? `profile, goal=${target}, vmax=${settings.max_velocity}, amax=${settings.max_acceleration}`
+    : `step, goal=${target}`;
+  const summary = [
+    `Kp=${settings.kp}, Ki=${settings.ki}, Kd=${settings.kd}, τd=${settings.tau_d}`,
+    `Derivative on ${settings.derivative_on_measurement ? "measurement" : "error"}, anti-windup ${settings.anti_windup ? "partial integration" : "off"}`,
+    `FF ${nominal}`,
+    `Output ±${limit}, slew ${settings.output_slew_enabled ? `+${settings.rise_rate} / −${settings.fall_rate}` : "off"}`,
+    plantText, referenceText, `Disturbance=${settings.disturbance}`,
+  ].join(" · ");
+  const final = data[data.length - ROW_SIZE + 2];
+  let peak = 0, saturated = 0, squaredError = 0;
+  for (let i = 0; i < data.length; i += ROW_SIZE) {
+    peak = Math.max(peak, Math.sign(target) * data[i + 2]);
+    if (i < data.length - ROW_SIZE) {
+      if (Math.abs(data[i + 3]) >= limit - 1e-9) saturated++;
+      squaredError += (data[i + 1] - data[i + 2]) ** 2;
+    }
+  }
+  const steps = data.length / ROW_SIZE - 1;
+  return {
+    data, summary, referenceKey: JSON.stringify(reference),
+    scenarioKey: JSON.stringify([reference, plant, settings.disturbance]),
+    finalError: target - final, rmse: Math.sqrt(squaredError / steps),
+    overshoot: target === 0 ? null : Math.max(0, (peak / Math.abs(target) - 1) * 100),
+    saturation: 100 * saturated / steps,
+  };
+}
+
+function updateComparison() {
+  const active = pinnedRun !== null;
+  const differentReference = active && pinnedRun.referenceKey !== currentRun.referenceKey;
+  document.querySelector("#pinned-details").hidden = !active;
+  document.querySelector("#comparison-help").hidden = active;
+  document.querySelector("#pinned-output-legend").hidden = !active;
+  document.querySelector("#pinned-reference-legend").hidden = !differentReference;
+  document.querySelector("#pinned-command-legend").hidden = !active;
+  for (const item of document.querySelectorAll(".pinned-sample")) item.hidden = !active;
+  pinRun.disabled = false;
+  clearRun.disabled = !active;
+  if (active) {
+    document.querySelector("#pinned-settings").textContent = pinnedRun.summary;
+    const delta = currentRun.rmse - pinnedRun.rmse;
+    const differentScenario = pinnedRun.scenarioKey !== currentRun.scenarioKey;
+    document.querySelector("#comparison-warning").hidden = !differentScenario;
+    document.querySelector("#pinned-metrics").textContent =
+      `Pinned RMSE ${pinnedRun.rmse.toFixed(3)} · Final error ${pinnedRun.finalError.toFixed(3)}` +
+      (differentScenario ? "" : ` · RMSE Δ (current − pinned) ${delta >= 0 ? "+" : ""}${delta.toFixed(3)}`);
+  }
+  return differentReference;
+}
+
 function render() {
   updatePresets();
   updatePlantControls();
@@ -298,6 +376,7 @@ function render() {
   updateFeedforwardControls();
   updateSlewControls();
   if (!form.checkValidity()) {
+    pinRun.disabled = clearRun.disabled = true;
     error.textContent = "Enter values within the displayed ranges.";
     error.hidden = false;
     return;
@@ -316,6 +395,8 @@ function render() {
     settings.derivative_on_measurement = derivative.checked;
     const data = simulate(settings);
     currentData = data;
+    currentRun = runDetails(settings, data);
+    const differentReference = updateComparison();
     sampleTime.max = data.length / ROW_SIZE - 1;
     const target = settings.target;
     const limit = settings.output_limit;
@@ -324,9 +405,12 @@ function render() {
       { col: 1, cls: "series-reference" }, { col: 2, cls: "series-response" }
     ];
     if (settings.profile_enabled) responseSeries.unshift({ value: target, cls: "series-goal" });
+    if (pinnedRun) responseSeries.push({ col: 2, cls: "series-pinned", data: pinnedRun.data });
+    if (differentReference) responseSeries.push({ col: 1, cls: "series-pinned-reference", data: pinnedRun.data });
     draw(document.querySelector("#response-plot"), data, responseSeries, null, disturbance);
     const commandSeries = [{ col: 3, cls: "series-command", step: true }];
     if (settings.feedforward_enabled) commandSeries.unshift({ col: 6, cls: "series-feedforward", step: true });
+    if (pinnedRun) commandSeries.push({ col: 3, cls: "series-pinned", step: true, data: pinnedRun.data });
     draw(document.querySelector("#command-plot"), data, commandSeries, limit, disturbance);
     if (settings.output_slew_enabled) {
       draw(document.querySelector("#slew-plot"), data, [
@@ -342,21 +426,13 @@ function render() {
       ], settings.max_acceleration, 0, 174);
     }
     inspectSample(sampleTime.valueAsNumber);
-    const final = data[data.length - ROW_SIZE + 2];
-    let peak = 0, saturated = 0, squaredError = 0;
-    for (let i = 0; i < data.length; i += ROW_SIZE) {
-      peak = Math.max(peak, Math.sign(target) * data[i + 2]);
-      if (i < data.length - ROW_SIZE) {
-        if (Math.abs(data[i + 3]) >= limit - 1e-9) saturated++;
-        squaredError += (data[i + 1] - data[i + 2]) ** 2;
-      }
-    }
-    document.querySelector("#final-error").textContent = (target - final).toFixed(3);
-    document.querySelector("#tracking-rmse").textContent = Math.sqrt(squaredError / (data.length / ROW_SIZE - 1)).toFixed(3);
-    document.querySelector("#overshoot").textContent = target === 0 ? "—" : `${Math.max(0, (peak / Math.abs(target) - 1) * 100).toFixed(1)}%`;
-    document.querySelector("#saturation").textContent = `${(100 * saturated / (data.length / ROW_SIZE - 1)).toFixed(1)}%`;
+    document.querySelector("#final-error").textContent = currentRun.finalError.toFixed(3);
+    document.querySelector("#tracking-rmse").textContent = currentRun.rmse.toFixed(3);
+    document.querySelector("#overshoot").textContent = currentRun.overshoot === null ? "—" : `${currentRun.overshoot.toFixed(1)}%`;
+    document.querySelector("#saturation").textContent = `${currentRun.saturation.toFixed(1)}%`;
     error.hidden = true;
   } catch (exception) {
+    pinRun.disabled = clearRun.disabled = true;
     error.textContent = String(exception);
     error.hidden = false;
   } finally { settings.free(); }
@@ -369,7 +445,14 @@ try {
   render();
   form.addEventListener("input", render);
   window.addEventListener("resize", render);
-  reset.addEventListener("click", () => { defaults(); sampleTime.value = 0; render(); });
+  pinRun.addEventListener("click", () => {
+    if (currentRun && !pinRun.disabled) {
+      pinnedRun = { ...currentRun, data: currentRun.data.slice() };
+      render();
+    }
+  });
+  clearRun.addEventListener("click", () => { pinnedRun = null; render(); });
+  reset.addEventListener("click", () => { pinnedRun = null; defaults(); sampleTime.value = 0; render(); });
   for (const button of presetButtons) {
     button.addEventListener("click", () => {
       for (const [i, key] of ["kp", "ki", "kd"].entries()) {

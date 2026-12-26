@@ -18,6 +18,7 @@
 - Direct goal steps or the real pidstack trapezoidal/triangular motion profiler, with velocity and acceleration limits and separate reference motion plots.
 - Optional nominal-model feedforward using the actual pidstack Controller, including reference velocity and acceleration in profiled mode, with optional independent nominal parameters to explore model error.
 - Immediate step-response and command plots with tracking RMSE, final error, overshoot and saturation metrics, synchronized sample inspection, and P/PI/PID gain presets.
+- Pin a run to overlay its output and command against the current settings, inspect paired samples, and compare tracking RMSE.
 - Responsive control workspace with system, light and dark themes.
 - Static HTML, CSS and JavaScript; no frontend framework or backend service.
 
@@ -31,6 +32,8 @@ The controller updates every 20 ms. Both plants use an analytic zero-order-hold 
 With model-based feedforward enabled, the direct step uses only the static term `uFF = r / Ĝ`. Profiled mode uses the nominal continuous-time inverse of the selected plant: `uFF = (r + τ̂ṙ) / Ĝ` (first order) or `uFF = (r + (2ζ̂/ω̂ₙ)ṙ + r̈/ω̂ₙ²) / Ĝ` (second order). By default the nominal parameters (hats) match the actual plant. Enable **Use separate FF model** to set the nominal static gain and, in profiled mode, the nominal dynamic coefficients independently; they start at the original default values, not the current plant values. The actual plant and its disturbance remain unchanged when only nominal values are edited. The raw FF curve is before the total PID + FF amplitude and optional slew limits. Feedback remains active and rejects disturbances; sampling, saturation and model mismatch prevent a guarantee of perfect tracking. For a simple experiment, select the first-order step, set plant gain to 0.5, enable FF with a separate nominal gain of 1, and set all PID gains to zero. The output approaches half of the target. Try PI feedback and an input disturbance to see how feedback compensates for the mismatch. Tracking RMSE compares the applied reference with measured output at the 500 control instants (not the final duplicate-reference row).
 
 With output slew enabled, the actual Rust Controller limits the total command by separate nonnegative rise and fall magnitudes per second, together with the amplitude limits and anti-windup. The previous command starts at zero. The extra command-rate plot and sample inspector show the signed finite difference of the adopted command, including the first update relative to zero. The final sample repeats the last interval rate rather than inventing another controller update. Zero rates hold the command in that direction.
+
+Use **Pin current run** to keep an in-memory copy of the current valid response and command. Changing settings overlays the new run without recomputing the pinned data. The pinned settings and sample values remain available; RMSE differences are shown only for the same reference, actual plant and input disturbance. The current command bounds are displayed, not the pinned bounds. Pin again to replace it; **Clear**, **Reset all**, or a page reload removes the pinned run.
 
 ## Run locally
 
