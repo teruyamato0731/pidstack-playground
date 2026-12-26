@@ -29,23 +29,17 @@ The controller updates every 20 ms. Both plants use an analytic zero-order-hold 
 
 ## Run locally
 
-Install [rustup](https://rustup.rs/) and Python 3. The toolchain file pins Rust 1.95.0 and the Wasm target. On Linux AMD64/WSL the build script fetches a SHA256-verified official wasm-bindgen CLI when necessary; on other supported Rust platforms install the matching CLI with `cargo install wasm-bindgen-cli --version 0.2.131 --locked`. The shell script requires Bash.
+Install [mise](https://mise.jdx.dev/) and Python 3. Mise reads `rust-toolchain.toml` for the pinned Rust 1.95.0 toolchain, Wasm target, rustfmt and Clippy. On Linux AMD64/WSL the build script fetches a SHA256-verified official wasm-bindgen CLI when necessary; on other supported Rust platforms install the matching CLI with `cargo install wasm-bindgen-cli --version 0.2.131 --locked`. The shell script requires Bash.
 
 ```sh
-mise run dev
-```
-
-With mise-managed Rust, use the project toolchain file without changing your global configuration:
-
-```sh
-export MISE_IDIOMATIC_VERSION_FILE_ENABLE_TOOLS=rust
-mise install rust
+mise trust
+mise install
 mise run dev
 ```
 
 Open <http://127.0.0.1:8000>.
 
-Without mise:
+Without mise, install [rustup](https://rustup.rs/) and Python 3, then:
 
 ```sh
 bash scripts/build.sh
