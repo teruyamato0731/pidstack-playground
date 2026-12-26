@@ -1,13 +1,16 @@
 //! Sampled-data plants driven by the published pidstack controller.
 //! This simulation is educational and is not a physical actuator interface.
 
-use pidstack::{AntiWindup, Controller, ControllerConfig, PidConfig, Range};
+use pidstack::{
+    AntiWindup, Controller, ControllerConfig, PidConfig, ProfileReference, Range,
+    TrapezoidalProfiler, TrapezoidalProfilerConfig,
+};
 use wasm_bindgen::prelude::*;
 
 const DT: f64 = 0.02;
 const STEPS: usize = 500;
 const DISTURBANCE_STEP: usize = 250;
-const ROW_SIZE: usize = 4;
+const ROW_SIZE: usize = 6;
 
 /// Supported unit-static-gain educational plant models.
 #[wasm_bindgen]
@@ -26,6 +29,9 @@ pub struct Settings {
     pub kd: f64,
     pub tau_d: f64,
     pub target: f64,
+    pub profile_enabled: bool,
+    pub max_velocity: f64,
+    pub max_acceleration: f64,
     pub output_limit: f64,
     pub plant_model: PlantModel,
     pub plant_tau: f64,
@@ -44,6 +50,9 @@ impl Default for Settings {
             kd: 0.1,
             tau_d: 0.05,
             target: 1.0,
+            profile_enabled: false,
+            max_velocity: 1.0,
+            max_acceleration: 2.0,
             output_limit: 2.0,
             plant_model: PlantModel::FirstOrder,
             plant_tau: 1.0,
@@ -72,6 +81,8 @@ impl Settings {
             (self.kd, 0.0, 5.0),
             (self.tau_d, 0.0, 1.0),
             (self.target, -5.0, 5.0),
+            (self.max_velocity, 0.1, 5.0),
+            (self.max_acceleration, 0.1, 10.0),
             (self.output_limit, 0.05, 20.0),
             (self.plant_tau, 0.05, 5.0),
             (self.plant_omega, 0.25, 12.0),
@@ -130,9 +141,12 @@ impl SecondOrderStep {
     }
 }
 
-/// Time-aligned rows [time, reference, measured response, held command].
-/// Each command is held constant on the following 20 ms interval. The last
-/// row records the final state with the preceding command, without an extra PID update.
+/// Rows [time, applied reference position, measured response, held command,
+/// reference velocity, reference acceleration].
+/// At each interval start the Controller advances its reference by DT, then
+/// applies that sample for the following held-command interval. The final row
+/// repeats the last applied reference and command without another update.
+/// Direct mode uses zero placeholders for reference velocity and acceleration.
 pub fn simulate_response(settings: Settings) -> Result<Vec<f64>, &'static str> {
     settings.validate()?;
     let config = ControllerConfig {
@@ -156,13 +170,45 @@ pub fn simulate_response(settings: Settings) -> Result<Vec<f64>, &'static str> {
     } else {
         AntiWindup::None
     };
-    let mut controller = Controller::builder(config)
-        .anti_windup(anti_windup)
-        .build()
-        .map_err(|_| "Invalid PID configuration")?;
+    let builder = Controller::builder(config).anti_windup(anti_windup);
+    if settings.profile_enabled {
+        let profiler = TrapezoidalProfiler::new(TrapezoidalProfilerConfig {
+            max_velocity: settings.max_velocity,
+            max_acceleration: settings.max_acceleration,
+        })
+        .map_err(|_| "Invalid motion profile")?;
+        let mut controller = builder
+            .profiler(profiler)
+            .build()
+            .map_err(|_| "Invalid PID configuration")?;
+        controller.reset(0.0, 0.0, 0.0);
+        controller.set_target(settings.target);
+        simulate_plant(settings, |y| {
+            let command = controller.update(y, DT);
+            (controller.profiler().reference(), command)
+        })
+    } else {
+        let mut controller = builder.build().map_err(|_| "Invalid PID configuration")?;
+        controller.reset(0.0, 0.0, 0.0);
+        controller.set_target(settings.target);
+        simulate_plant(settings, |y| {
+            let command = controller.update(y, DT);
+            (
+                ProfileReference {
+                    position: settings.target,
+                    velocity: 0.0,
+                    acceleration: 0.0,
+                },
+                command,
+            )
+        })
+    }
+}
 
-    controller.reset(0.0, 0.0, 0.0);
-    controller.set_target(settings.target);
+fn simulate_plant(
+    settings: Settings,
+    mut update: impl FnMut(f64) -> (ProfileReference<f64>, f64),
+) -> Result<Vec<f64>, &'static str> {
     // Exact zero-order-hold transitions for both plants.
     let alpha = -(-DT / settings.plant_tau).exp_m1();
     let second = SecondOrderStep::new(settings.plant_omega, settings.plant_damping);
@@ -170,10 +216,18 @@ pub fn simulate_response(settings: Settings) -> Result<Vec<f64>, &'static str> {
     let mut velocity = 0.0;
     let mut samples = Vec::with_capacity((STEPS + 1) * ROW_SIZE);
     let mut command = 0.0;
+    let mut reference = ProfileReference::default();
     for step in 0..STEPS {
         let t = step as f64 * DT;
-        command = controller.update(y, DT);
-        samples.extend_from_slice(&[t, settings.target, y, command]);
+        (reference, command) = update(y);
+        samples.extend_from_slice(&[
+            t,
+            reference.position,
+            y,
+            command,
+            reference.velocity,
+            reference.acceleration,
+        ]);
         let disturbance = if step >= DISTURBANCE_STEP {
             settings.disturbance
         } else {
@@ -189,7 +243,14 @@ pub fn simulate_response(settings: Settings) -> Result<Vec<f64>, &'static str> {
             return Err("The simulation exceeded the representable range.");
         }
     }
-    samples.extend_from_slice(&[STEPS as f64 * DT, settings.target, y, command]);
+    samples.extend_from_slice(&[
+        STEPS as f64 * DT,
+        reference.position,
+        y,
+        command,
+        reference.velocity,
+        reference.acceleration,
+    ]);
     Ok(samples)
 }
 
@@ -218,6 +279,7 @@ mod tests {
             assert_eq!(row[1], 1.0);
             assert_eq!(row[2], 0.0);
             assert_eq!(row[3], 0.0);
+            assert_eq!(&row[4..], &[0.0, 0.0]);
         }
     }
 
@@ -250,7 +312,7 @@ mod tests {
         })
         .unwrap();
         assert!(
-            data.chunks_exact(4)
+            data.chunks_exact(ROW_SIZE)
                 .all(|r| r.iter().all(|x| x.is_finite()) && r[3].abs() <= 0.1)
         );
         let before = data[DISTURBANCE_STEP * ROW_SIZE + 2];
@@ -316,6 +378,45 @@ mod tests {
     }
 
     #[test]
+    fn controller_uses_exact_profiler_samples_and_keeps_reference_limits() {
+        for target in [3.0, -3.0] {
+            let settings = Settings {
+                profile_enabled: true,
+                target,
+                max_velocity: 0.8,
+                max_acceleration: 1.5,
+                ..Settings::default()
+            };
+            let data = simulate_response(settings).unwrap();
+            let mut profiler = TrapezoidalProfiler::new(TrapezoidalProfilerConfig {
+                max_velocity: settings.max_velocity,
+                max_acceleration: settings.max_acceleration,
+            })
+            .unwrap();
+            profiler.reset(0.0, 0.0);
+            for row in data.chunks_exact(ROW_SIZE).take(STEPS) {
+                let r = profiler.update(target, DT);
+                assert_eq!(
+                    [row[1], row[4], row[5]],
+                    [r.position, r.velocity, r.acceleration]
+                );
+                assert!(row[4].abs() <= settings.max_velocity + 1e-12);
+                assert!(row[5].abs() <= settings.max_acceleration + 1e-12);
+                assert!(row[3].abs() <= settings.output_limit);
+            }
+            assert!(data[1].abs() < target.abs());
+            let last = &data[STEPS * ROW_SIZE..];
+            let previous = &data[(STEPS - 1) * ROW_SIZE..STEPS * ROW_SIZE];
+            assert_eq!(
+                [last[1], last[3], last[4], last[5]],
+                [previous[1], previous[3], previous[4], previous[5]]
+            );
+            assert_eq!(last[1], target);
+            assert_eq!(last[4], 0.0);
+        }
+    }
+
+    #[test]
     fn rejects_nonfinite_or_invalid_settings() {
         for settings in [
             Settings {
@@ -324,6 +425,14 @@ mod tests {
             },
             Settings {
                 plant_tau: 0.0,
+                ..Settings::default()
+            },
+            Settings {
+                max_velocity: 0.0,
+                ..Settings::default()
+            },
+            Settings {
+                max_acceleration: f64::NAN,
                 ..Settings::default()
             },
             Settings {

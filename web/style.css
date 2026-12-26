@@ -36,6 +36,7 @@
   }
 }
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 body { margin: 0; color: var(--text); background: var(--bg); font-size: 14px; }
 a { color: var(--accent); text-decoration: none; }
 a:hover { text-decoration: underline; }
@@ -78,7 +79,7 @@ legend { font-size: .78rem; font-weight: 750; color: var(--text); padding: 0 .45
 .control { display: grid; grid-template-columns: minmax(0, 1fr) 4.6rem; column-gap: .65rem; align-items: center; margin-bottom: .52rem; }
 .control[hidden] { display: none; }
 .plant-select { margin-top: 0; }
-#plant_model { margin-bottom: .7rem; }
+#plant_model, #reference_mode { margin-bottom: .7rem; }
 .control label { font-size: .8rem; font-weight: 650; }
 .control input[type="number"], select { border: 1px solid var(--line); background: var(--subtle); border-radius: .32rem; padding: .3rem .42rem; width: 100%; font-variant-numeric: tabular-nums; font-size: .8rem; }
 .control input[type="range"] { grid-column: 1/-1; margin: .25rem 0 0; width: 100%; accent-color: var(--accent); height: 16px; }
@@ -96,23 +97,30 @@ legend { font-size: .78rem; font-weight: 750; color: var(--text); padding: 0 .45
 .plot-heading { flex-wrap: wrap; }
 .legend { display: flex; flex-wrap: wrap; gap: .75rem; font-size: .73rem; font-weight: 600; }
 .key::before { display: inline-block; content: ""; width: 1rem; height: 2px; margin: 0 .25rem .22rem 0; background: currentColor; }
+.goal, .series-goal { color: var(--bound); stroke: var(--bound); }
+.velocity, .series-velocity { color: var(--reference); stroke: var(--reference); }
+.acceleration, .series-acceleration { color: var(--command); stroke: var(--command); }
 .reference, .series-reference { color: var(--reference); stroke: var(--reference); }
 .response, .series-response { color: var(--response); stroke: var(--response); }
 .command, .series-command { color: var(--command); stroke: var(--command); }
 .bound, .series-bound { color: var(--bound); stroke: var(--bound); }
-.key.reference::before, .key.bound::before { background: none; border-top: 2px dashed currentColor; }
+.key.reference::before, .key.goal::before, .key.bound::before { background: none; border-top: 2px dashed currentColor; }
 .plot svg { width: 100%; display: block; margin-top: .5rem; cursor: crosshair; }
 .gridline { stroke: var(--grid); stroke-width: 1; vector-effect: non-scaling-stroke; }
 .zero-line { stroke: var(--bound); stroke-opacity: .38; stroke-width: 1; }
 .axis-label { fill: var(--muted); font-size: 10.5px; font-variant-numeric: tabular-nums; }
-.series-reference, .series-response, .series-command, .series-bound { fill: none; stroke-width: 2; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
-.series-reference, .series-bound { stroke-dasharray: 5 4; stroke-width: 1.35; }
+.series-reference, .series-response, .series-command, .series-bound, .series-goal, .series-velocity, .series-acceleration { fill: none; stroke-width: 2; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.series-reference, .series-bound, .series-goal { stroke-dasharray: 5 4; stroke-width: 1.35; }
 .disturbance { stroke: var(--bound); stroke-dasharray: 3 4; stroke-width: 1; }
 .cursor-line { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; pointer-events: none; }
 .cursor-point { fill: var(--panel); stroke-width: 2; vector-effect: non-scaling-stroke; pointer-events: none; }
+.point-goal { stroke: var(--bound); }
+.point-velocity { stroke: var(--reference); }
+.point-acceleration { stroke: var(--command); }
 .point-reference { stroke: var(--reference); }
 .point-response { stroke: var(--response); }
 .point-command { stroke: var(--command); }
+.motion-plots { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .8rem; }
 .inspector { padding: .8rem .9rem; }
 .inspect-top { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 1rem; }
 .inspect-top label { display: flex; flex-direction: column; }
@@ -128,6 +136,7 @@ legend { font-size: .78rem; font-weight: 750; color: var(--text); padding: 0 .45
 .model span:not(.section-tag) { color: var(--muted); font-size: .7rem; }
 footer { color: var(--muted); font-size: .75rem; margin-top: 1.1rem; line-height: 1.5; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (max-width: 1100px) { .motion-plots { grid-template-columns: 1fr; } }
 @media (max-width: 800px) {
   .workspace { grid-template-columns: 1fr; }
   .intro { align-items: flex-start; flex-wrap: wrap; }

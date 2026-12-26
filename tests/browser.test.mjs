@@ -63,6 +63,28 @@ test("browser loads the Wasm, updates charts, validates values, and resets", asy
     assert.equal(await page.locator("#plant_model").inputValue(), "first-order");
     assert.equal(await page.locator("#plant_damping").inputValue(), "0.3");
     assert.equal(await page.locator('[data-preset="pid"]').getAttribute("aria-pressed"), "true");
+    assert.ok(!(await page.locator("#max_velocity").isVisible()));
+    assert.ok(!(await page.locator("#motion-plots").isVisible()));
+    await page.locator("#reference_mode").selectOption("profile");
+    assert.ok(await page.locator("#max_velocity").isVisible());
+    assert.ok(await page.locator("#max_acceleration").isVisible());
+    assert.ok(await page.locator("#motion-plots").isVisible());
+    assert.equal(await page.locator("#response-title").textContent(), "Profile tracking");
+    assert.equal(await page.locator("#response-plot .series-goal").count(), 1);
+    assert.equal(await page.locator("#velocity-plot .series-velocity").count(), 1);
+    assert.equal(await page.locator("#acceleration-plot .series-acceleration").count(), 1);
+    assert.notEqual(await response.getAttribute("d"), initial);
+    await page.locator("#sample-time").press("Home");
+    assert.ok(Number(await page.locator("#sample-reference").textContent()) < 1);
+    assert.ok(Number(await page.locator("#sample-velocity").textContent()) > 0);
+    await page.locator("#max_velocity").fill("0");
+    assert.ok(await page.locator("#error").isVisible());
+    await page.locator("#reference_mode").selectOption("step");
+    assert.equal(await page.locator("#error").isVisible(), false);
+    assert.equal(await response.getAttribute("d"), initial);
+    assert.ok(!(await page.locator("#motion-plots").isVisible()));
+    await page.locator("#reset").click();
+    assert.equal(await page.locator("#max_velocity").inputValue(), "1");
     await page.locator('[data-preset="p"]').click();
     assert.equal(await page.locator("#ki").inputValue(), "0");
     assert.equal(await page.locator("#kd").inputValue(), "0");
@@ -87,6 +109,7 @@ test("browser loads the Wasm, updates charts, validates values, and resets", asy
     await page.locator("#theme").selectOption("system");
     assert.equal(await page.locator("html").getAttribute("data-theme"), null);
     await page.locator("#plant_model").selectOption("second-order");
+    await page.locator("#reference_mode").selectOption("profile");
     for (const width of [1024, 768, 390, 320]) {
       await page.setViewportSize({ width, height: 844 });
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "overflow at " + width);

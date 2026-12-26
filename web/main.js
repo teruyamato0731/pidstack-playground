@@ -1,11 +1,14 @@
 import init, { PlantModel, Settings, simulate } from "./pkg/pidstack_playground.js";
 
+const ROW_SIZE = 6;
 const fields = [
   ["kp", "Proportional gain (Kp)", 0, 20, 0.1, "gains"],
   ["ki", "Integral gain (Ki)", 0, 20, 0.1, "gains"],
   ["kd", "Derivative gain (Kd)", 0, 5, 0.05, "gains"],
   ["tau_d", "Derivative filter τd (s)", 0, 1, 0.01, "gains"],
-  ["target", "Reference step", -5, 5, 0.1, "plant"],
+  ["target", "Goal position", -5, 5, 0.1, "reference-settings"],
+  ["max_velocity", "Max velocity (units/s)", 0.1, 5, 0.1, "reference-settings"],
+  ["max_acceleration", "Max acceleration (units/s²)", 0.1, 10, 0.1, "reference-settings"],
   ["output_limit", "Output limit ±", 0.05, 20, 0.05, "plant"],
   ["plant_tau", "Plant time constant τ (s)", 0.05, 5, 0.05, "plant"],
   ["plant_omega", "Natural frequency ωₙ (rad/s)", 0.25, 12, 0.25, "plant"],
@@ -17,6 +20,7 @@ const error = document.querySelector("#error");
 const status = document.querySelector("#status");
 const reset = document.querySelector("#reset");
 const plantModel = document.querySelector("#plant_model");
+const referenceMode = document.querySelector("#reference_mode");
 const controls = new Map();
 const sampleTime = document.querySelector("#sample-time");
 const theme = document.querySelector("#theme");
@@ -71,6 +75,23 @@ function updatePlantControls() {
     : "τẏ + y = u + d";
 }
 
+function updateProfileControls() {
+  const enabled = referenceMode.value === "profile";
+  for (const key of ["max_velocity", "max_acceleration"]) {
+    const { number, slider, container } = controls.get(key);
+    container.hidden = !enabled;
+    number.disabled = slider.disabled = !enabled;
+  }
+  document.querySelector("#motion-plots").hidden = !enabled;
+  document.querySelector("#goal-legend").hidden = !enabled;
+  document.querySelector("#response-title").textContent = enabled ? "Profile tracking" : "Step response";
+  for (const item of document.querySelectorAll(".profile-sample")) item.hidden = !enabled;
+  if (!enabled) {
+    plots.delete(document.querySelector("#velocity-plot"));
+    plots.delete(document.querySelector("#acceleration-plot"));
+  }
+}
+
 function defaults() {
   const settings = new Settings();
   try {
@@ -78,7 +99,9 @@ function defaults() {
     antiWindup.value = settings.anti_windup ? "partial" : "none";
     derivative.checked = settings.derivative_on_measurement;
     plantModel.value = settings.plant_model === PlantModel.SecondOrder ? "second-order" : "first-order";
+    referenceMode.value = settings.profile_enabled ? "profile" : "step";
     updatePlantControls();
+    updateProfileControls();
   } finally { settings.free(); }
 }
 
@@ -104,13 +127,16 @@ function tickSpacing(span) {
   return (fraction <= 1 ? 1 : fraction <= 2 ? 2 : fraction <= 5 ? 5 : 10) * base;
 }
 
-function draw(svg, data, series, bounds, disturbance) {
+function seriesValue(data, index, series) {
+  return series.col === undefined ? series.value : data[index * ROW_SIZE + series.col];
+}
+
+function draw(svg, data, series, bounds, disturbance, height = 214) {
   const width = Math.max(280, Math.round(svg.getBoundingClientRect().width));
-  const height = 214;
   const left = 46, right = 18, top = 15, bottom = 28;
-  const count = data.length / 4;
+  const count = data.length / ROW_SIZE;
   const values = [0];
-  for (let i = 0; i < count; i++) for (const s of series) values.push(data[i * 4 + s.col]);
+  for (let i = 0; i < count; i++) for (const s of series) values.push(seriesValue(data, i, s));
   if (bounds !== null) values.push(-bounds, bounds);
   let lo = Math.min(...values), hi = Math.max(...values);
   if (hi === lo) { lo -= 1; hi += 1; }
@@ -118,7 +144,7 @@ function draw(svg, data, series, bounds, disturbance) {
   const tick = tickSpacing(hi - lo + 2 * pad);
   lo = Math.floor((lo - pad) / tick) * tick;
   hi = Math.ceil((hi + pad) / tick) * tick;
-  const maxT = data[data.length - 4];
+  const maxT = data[data.length - ROW_SIZE];
   const px = t => left + t / maxT * (width - left - right);
   const py = v => top + (hi - v) / (hi - lo) * (height - top - bottom);
   const line = (x1, y1, x2, y2, cls) => svgElement("line", { x1, y1, x2, y2, class: cls });
@@ -147,9 +173,9 @@ function draw(svg, data, series, bounds, disturbance) {
   for (const s of series) {
     const coords = [];
     for (let i = 0; i < count; i++) {
-      const x = px(data[i * 4]), y = py(data[i * 4 + s.col]);
+      const x = px(data[i * ROW_SIZE]), y = py(seriesValue(data, i, s));
       if (i && s.step) {
-        const previous = py(data[(i - 1) * 4 + s.col]);
+        const previous = py(seriesValue(data, i - 1, s));
         coords.push(`L${x.toFixed(2)},${previous.toFixed(2)}`);
       }
       coords.push(`${i ? "L" : "M"}${x.toFixed(2)},${y.toFixed(2)}`);
@@ -165,14 +191,17 @@ function draw(svg, data, series, bounds, disturbance) {
 
 function inspectSample(index) {
   if (!currentData) return;
-  const count = currentData.length / 4;
+  const count = currentData.length / ROW_SIZE;
   index = Math.max(0, Math.min(count - 1, index));
   sampleTime.value = index;
-  const [time, reference, output, command] = currentData.subarray(index * 4, index * 4 + 4);
+  const [time, reference, output, command, velocity, acceleration] =
+    currentData.subarray(index * ROW_SIZE, (index + 1) * ROW_SIZE);
   document.querySelector("#sample-label").textContent = time.toFixed(2) + " s";
   document.querySelector("#sample-reference").textContent = reference.toFixed(3);
   document.querySelector("#sample-output").textContent = output.toFixed(3);
   document.querySelector("#sample-command").textContent = command.toFixed(3);
+  document.querySelector("#sample-velocity").textContent = velocity.toFixed(3);
+  document.querySelector("#sample-acceleration").textContent = acceleration.toFixed(3);
   sampleTime.setAttribute("aria-valuetext", time.toFixed(2) + " seconds");
   for (const { px, py, cursor, points, series } of plots.values()) {
     const x = px(time);
@@ -180,7 +209,7 @@ function inspectSample(index) {
     cursor.setAttribute("x2", x);
     for (let i = 0; i < points.length; i++) {
       points[i].setAttribute("cx", x);
-      points[i].setAttribute("cy", py(currentData[index * 4 + series[i].col]));
+      points[i].setAttribute("cy", py(seriesValue(currentData, index, series[i])));
     }
   }
 }
@@ -193,7 +222,7 @@ for (const svg of document.querySelectorAll(".plot svg")) {
     if (!box.width) return;
     const x = (event.clientX - box.left) * width / box.width;
     const fraction = (x - left) / (width - left - right);
-    inspectSample(Math.round(fraction * (currentData.length / 4 - 1)));
+    inspectSample(Math.round(fraction * (currentData.length / ROW_SIZE - 1)));
   };
   svg.addEventListener("pointermove", event => { if (event.pointerType === "mouse" || event.buttons) move(event); });
   svg.addEventListener("pointerdown", move);
@@ -203,6 +232,7 @@ sampleTime.addEventListener("input", () => inspectSample(sampleTime.valueAsNumbe
 function render() {
   updatePresets();
   updatePlantControls();
+  updateProfileControls();
   if (!form.checkValidity()) {
     error.textContent = "Enter values within the displayed ranges.";
     error.hidden = false;
@@ -213,31 +243,42 @@ function render() {
     for (const [key, { number }] of controls) {
       if (!number.disabled) settings[key] = number.valueAsNumber;
     }
+    settings.profile_enabled = referenceMode.value === "profile";
     settings.plant_model = plantModel.value === "second-order" ? PlantModel.SecondOrder : PlantModel.FirstOrder;
     settings.anti_windup = antiWindup.value === "partial";
     settings.derivative_on_measurement = derivative.checked;
     const data = simulate(settings);
     currentData = data;
-    sampleTime.max = data.length / 4 - 1;
+    sampleTime.max = data.length / ROW_SIZE - 1;
     const target = settings.target;
     const limit = settings.output_limit;
     const disturbance = settings.disturbance;
-    draw(document.querySelector("#response-plot"), data, [
+    const responseSeries = [
       { col: 1, cls: "series-reference" }, { col: 2, cls: "series-response" }
-    ], null, disturbance);
+    ];
+    if (settings.profile_enabled) responseSeries.unshift({ value: target, cls: "series-goal" });
+    draw(document.querySelector("#response-plot"), data, responseSeries, null, disturbance);
     draw(document.querySelector("#command-plot"), data, [
       { col: 3, cls: "series-command", step: true }
     ], limit, disturbance);
+    if (settings.profile_enabled) {
+      draw(document.querySelector("#velocity-plot"), data, [
+        { col: 4, cls: "series-velocity" }
+      ], settings.max_velocity, 0, 174);
+      draw(document.querySelector("#acceleration-plot"), data, [
+        { col: 5, cls: "series-acceleration", step: true }
+      ], settings.max_acceleration, 0, 174);
+    }
     inspectSample(sampleTime.valueAsNumber);
-    const final = data[data.length - 2];
+    const final = data[data.length - ROW_SIZE + 2];
     let peak = 0, saturated = 0;
-    for (let i = 0; i < data.length; i += 4) {
+    for (let i = 0; i < data.length; i += ROW_SIZE) {
       peak = Math.max(peak, Math.sign(target) * data[i + 2]);
-      if (i < data.length - 4 && Math.abs(data[i + 3]) >= limit - 1e-9) saturated++;
+      if (i < data.length - ROW_SIZE && Math.abs(data[i + 3]) >= limit - 1e-9) saturated++;
     }
     document.querySelector("#final-error").textContent = (target - final).toFixed(3);
     document.querySelector("#overshoot").textContent = target === 0 ? "—" : `${Math.max(0, (peak / Math.abs(target) - 1) * 100).toFixed(1)}%`;
-    document.querySelector("#saturation").textContent = `${(100 * saturated / (data.length / 4 - 1)).toFixed(1)}%`;
+    document.querySelector("#saturation").textContent = `${(100 * saturated / (data.length / ROW_SIZE - 1)).toFixed(1)}%`;
     error.hidden = true;
   } catch (exception) {
     error.textContent = String(exception);
