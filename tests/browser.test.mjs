@@ -49,7 +49,15 @@ test("browser loads the Wasm, updates charts, validates values, and resets", asy
             .every(svg => svg.getBoundingClientRect().height >= 140),
         };
       });
-      assert.ok(Object.values(fit).every(Boolean), JSON.stringify(fit));
+      if (!Object.values(fit).every(Boolean)) {
+        const heights = await page.evaluate(() => [...document.querySelectorAll(".results, .results > *, .chart-stage svg")]
+          .filter(node => node.getBoundingClientRect().width > 0)
+          .map(node => [node.id || node.className, Math.round(node.getBoundingClientRect().height)]));
+        if (process.env.PLAYGROUND_SCREENSHOTS) {
+          await page.screenshot({ path: path.join(process.env.PLAYGROUND_SCREENSHOTS, "layout-failure.png") });
+        }
+        assert.fail(JSON.stringify({ fit, heights }));
+      }
     }
     await assertDesktopFits();
     const initial = await response.getAttribute("d");
