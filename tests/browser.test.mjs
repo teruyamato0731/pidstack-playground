@@ -14,7 +14,8 @@ const types = {
 test("browser loads the Wasm, updates charts, validates values, and resets", async () => {
   const server = createServer(async (req, res) => {
     try {
-      const name = new URL(req.url, "http://localhost").pathname;
+      const pathname = new URL(req.url, "http://localhost").pathname;
+      const name = pathname.startsWith("/pidstack-playground/") ? pathname.slice("/pidstack-playground".length) : pathname;
       const file = path.resolve(dist, "." + (name === "/" ? "/index.html" : name));
       if (!file.startsWith(dist)) { res.writeHead(403).end(); return; }
       const body = await readFile(file);
@@ -422,6 +423,28 @@ test("browser loads the Wasm, updates charts, validates values, and resets", asy
     assert.ok(!(await page.locator("#settings").isVisible()));
     assert.equal(await toggle.getAttribute("aria-expanded"), "false");
     await page.locator("#reset").click();
+
+    // Compare the same viewport as the original root URL run.
+    await page.setViewportSize({ width: 1280, height: 900 });
+    // GitHub Pages project sites are served under a repository-name prefix.
+    await page.goto(`http://127.0.0.1:${server.address().port}/pidstack-playground/`);
+    await page.locator("#status[data-ready=true]").waitFor({ state: "attached" });
+    assert.ok(!(await page.locator(".runtime").isVisible()));
+    await assertDesktopFits();
+    await assertReadableParameters(14);
+    assert.equal(await response.getAttribute("d"), initial);
+    const prefixIcon = await page.request.get(new URL("./favicon.svg", page.url()).href);
+    assert.ok(prefixIcon.ok());
+    assert.deepEqual(await prefixIcon.body(), await readFile(new URL("../web/favicon.svg", import.meta.url)));
+    for (const name of ["LICENSE", "THIRD_PARTY_NOTICES.txt", "COPYRIGHT-library.html"]) {
+      const link = page.locator(`footer a[href="./licenses/${name}"]`);
+      assert.ok(await link.isVisible());
+      const href = await link.getAttribute("href");
+      const result = await page.request.get(new URL(href, page.url()).href);
+      assert.ok(result.ok());
+      const source = name === "LICENSE" ? new URL("../LICENSE", import.meta.url) : new URL(`../licenses/${name}`, import.meta.url);
+      assert.deepEqual(await result.body(), await readFile(source));
+    }
     assert.deepEqual(errors, []);
   } finally {
     if (browser) await browser.close();
