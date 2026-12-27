@@ -94,6 +94,19 @@ legend { font-size: .78rem; font-weight: 750; color: var(--text); padding: 0 .45
 .metric span, .metric small { display: block; color: var(--muted); font-size: .73rem; }
 .metric strong { display: block; color: var(--text); font-size: clamp(1.35rem, 2.3vw, 1.95rem); margin: .18rem 0; font-variant-numeric: tabular-nums; letter-spacing: -.04em; line-height: 1.15; }
 .metric small { font-size: .7rem; }
+.comparison { padding: .8rem .9rem; }
+.comparison .panel-heading { flex-wrap: wrap; }
+.comparison-actions { display: flex; flex-wrap: wrap; gap: .4rem; }
+.comparison p, .comparison details { color: var(--muted); font-size: .76rem; line-height: 1.5; margin: .45rem 0 0; overflow-wrap: anywhere; }
+.comparison summary { cursor: pointer; }
+#pinned-metrics { color: var(--text); font-variant-numeric: tabular-nums; }
+.pinned, .pinned-reference, .series-pinned, .series-pinned-reference { color: var(--bound); stroke: var(--bound); }
+.key.pinned::before { background: none; border-top: 2px dashed currentColor; }
+.key.pinned-reference::before { background: none; border-top: 2px dotted currentColor; }
+.series-pinned, .series-pinned-reference { fill: none; stroke-width: 1.8; vector-effect: non-scaling-stroke; }
+.series-pinned { stroke-dasharray: 8 4; }
+.series-pinned-reference { stroke-dasharray: 2 3; stroke-width: 1.4; }
+.point-pinned, .point-pinned-reference { stroke: var(--bound); }
 .plot { padding: .85rem .9rem .4rem; }
 .plot-heading { flex-wrap: wrap; }
 .legend { display: flex; flex-wrap: wrap; gap: .75rem; font-size: .73rem; font-weight: 600; }
