@@ -23,6 +23,17 @@ jobs:
       - name: Test Wasm bridge in Node
         run: npm test
       - name: Test browser UI with runner Chrome
+        env:
+          PLAYGROUND_SCREENSHOTS: ${{ github.event_name == 'pull_request' && 'ui-screenshots' || '' }}
         run: |
           npm ci --ignore-scripts
           npm run test:browser
+
+      - name: Upload UI screenshots
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ui-screenshots
+          path: ui-screenshots/
+          if-no-files-found: error
+          retention-days: 7

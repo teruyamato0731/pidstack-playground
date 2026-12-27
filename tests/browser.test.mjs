@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
-import { readFile } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
@@ -34,6 +34,25 @@ test("browser loads the Wasm, updates charts, validates values, and resets", asy
     const initial = await response.getAttribute("d");
     assert.ok(initial && initial.length > 100);
     const initialRmse = await page.locator("#tracking-rmse").textContent();
+    const screenshotDir = process.env.PLAYGROUND_SCREENSHOTS;
+    if (screenshotDir) {
+      await mkdir(screenshotDir, { recursive: true });
+      await page.locator("#theme").selectOption("light");
+      await page.screenshot({ path: path.join(screenshotDir, "desktop-light.png"), fullPage: true });
+      await page.locator("#theme").selectOption("system");
+    }
+    assert.ok(!(await page.locator("#parameters-toggle").isVisible()));
+    assert.ok((await page.locator("#kp").locator("..").locator("input[type=range]").getAttribute("style")).includes("--range-progress"));
+    await page.setViewportSize({ width: 1600, height: 900 });
+    const wideResponse = await page.locator("#response-plot").boundingBox();
+    const wideCommand = await page.locator("#command-plot").boundingBox();
+    if (screenshotDir) {
+      await page.locator("#theme").selectOption("light");
+      await page.screenshot({ path: path.join(screenshotDir, "wide-light.png"), fullPage: true });
+      await page.locator("#theme").selectOption("system");
+    }
+    assert.ok(wideCommand.x > wideResponse.x, "wide charts should be side-by-side");
+    await page.setViewportSize({ width: 1280, height: 900 });
     await page.locator("#pin-run").click();
     assert.ok(await page.locator("#pinned-details").isVisible());
     assert.equal(await page.locator("#response-plot .series-pinned").count(), 1);
@@ -226,10 +245,39 @@ test("browser loads the Wasm, updates charts, validates values, and resets", asy
     await page.locator("#separate_ff_model").check();
     await page.locator("#pin-run").click();
     await page.locator("#pinned-details summary").click();
+    if (screenshotDir) {
+      await page.locator("#theme").selectOption("dark");
+      await page.evaluate(() => { window.scrollTo(0, 0); document.querySelector(".sidebar").scrollTop = 0; });
+      await page.screenshot({ path: path.join(screenshotDir, "desktop-dark-comparison.png"), fullPage: true });
+      await page.locator("#theme").selectOption("system");
+    }
     for (const width of [1024, 768, 390, 320]) {
       await page.setViewportSize({ width, height: 844 });
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "overflow at " + width);
     }
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.reload();
+    await page.locator("#status[data-ready=true]").waitFor();
+    const toggle = page.locator("#parameters-toggle");
+    assert.ok(await toggle.isVisible());
+    assert.equal(await toggle.getAttribute("aria-expanded"), "false");
+    assert.ok(!(await page.locator("#settings").isVisible()));
+    const chartBox = await page.locator("#response-plot").boundingBox();
+    assert.ok(chartBox.y < 844, "response graph should appear in the first mobile viewport");
+    if (screenshotDir) {
+      await page.locator("#theme").selectOption("light");
+      await page.screenshot({ path: path.join(screenshotDir, "mobile-light.png"), fullPage: true });
+      await page.locator("#theme").selectOption("system");
+    }
+    await toggle.click();
+    assert.equal(await toggle.getAttribute("aria-expanded"), "true");
+    await page.locator("#kp").fill("0");
+    assert.ok(await page.locator("#kp").isVisible());
+    assert.ok(await page.locator("#settings").isVisible());
+    await toggle.click();
+    assert.ok(!(await page.locator("#settings").isVisible()));
+    assert.equal(await toggle.getAttribute("aria-expanded"), "false");
+    await page.locator("#reset").click();
     assert.deepEqual(errors, []);
   } finally {
     if (browser) await browser.close();

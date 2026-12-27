@@ -24,6 +24,20 @@ const fields = [
 ];
 const form = document.querySelector("#settings");
 const error = document.querySelector("#error");
+const parametersToggle = document.querySelector("#parameters-toggle");
+const narrowLayout = window.matchMedia("(max-width: 800px)");
+function setParametersExpanded(expanded) {
+  form.hidden = !expanded;
+  parametersToggle.textContent = expanded ? "Hide" : "Adjust";
+  parametersToggle.setAttribute("aria-expanded", String(expanded));
+}
+function syncParametersLayout() {
+  parametersToggle.hidden = !narrowLayout.matches;
+  setParametersExpanded(!narrowLayout.matches);
+}
+syncParametersLayout();
+narrowLayout.addEventListener("change", syncParametersLayout);
+parametersToggle.addEventListener("click", () => setParametersExpanded(form.hidden));
 const status = document.querySelector("#status");
 const reset = document.querySelector("#reset");
 const plantModel = document.querySelector("#plant_model");
@@ -197,9 +211,11 @@ function seriesValue(data, index, series) {
   return series.col === undefined ? series.value : data[index * ROW_SIZE + series.col];
 }
 
-function draw(svg, data, series, bounds, disturbance, height = 214) {
-  const width = Math.max(280, Math.round(svg.getBoundingClientRect().width));
-  const left = 46, right = 18, top = 15, bottom = 28;
+function draw(svg, data, series, bounds, disturbance, height = 210) {
+  const width = Math.max(240, Math.round(svg.getBoundingClientRect().width));
+  const narrow = width < 360;
+  const left = narrow ? 43 : 50, right = 18, top = 19, bottom = 29;
+  if (narrow && height > 190) height = 180;
   const count = data.length / ROW_SIZE;
   const values = [0];
   for (let i = 0; i < count; i++) for (const s of series) values.push(seriesValue(data, i, s));
@@ -225,7 +241,7 @@ function draw(svg, data, series, bounds, disturbance, height = 214) {
     svg.append(line(left, y, width - right, y, zero ? "gridline zero-line" : "gridline"),
       svgElement("text", { x: left - 8, y: y + 4, class: "axis-label", "text-anchor": "end" }, (zero ? 0 : v).toFixed(precision)));
   }
-  for (let t = 0; t <= maxT; t += 2) {
+  for (let t = 0; t <= maxT; t += narrow ? 5 : 2) {
     const x = px(t);
     svg.append(line(x, top, x, height - bottom, "gridline"),
       svgElement("text", { x, y: height - 9, class: "axis-label", "text-anchor": "middle" }, `${t} s`));
@@ -254,11 +270,18 @@ function draw(svg, data, series, bounds, disturbance, height = 214) {
   plots.set(svg, { width, left, right, px, py, cursor, points, series, maxT });
 }
 
+function updateRangeFill(slider) {
+  const min = Number(slider.min), max = Number(slider.max);
+  const progress = max > min ? (slider.valueAsNumber - min) / (max - min) * 100 : 0;
+  slider.style.setProperty("--range-progress", Math.max(0, Math.min(100, progress)) + "%");
+}
+
 function inspectSample(index) {
   if (!currentData) return;
   const count = currentData.length / ROW_SIZE;
   index = Math.max(0, Math.min(count - 1, index));
   sampleTime.value = index;
+  updateRangeFill(sampleTime);
   const [time, reference, output, command, velocity, acceleration, ff] =
     currentData.subarray(index * ROW_SIZE, (index + 1) * ROW_SIZE);
   document.querySelector("#sample-label").textContent = time.toFixed(2) + " s";
@@ -370,6 +393,7 @@ function updateComparison() {
 }
 
 function render() {
+  for (const { slider } of controls.values()) updateRangeFill(slider);
   updatePresets();
   updatePlantControls();
   updateProfileControls();
