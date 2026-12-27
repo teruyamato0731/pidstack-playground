@@ -70,8 +70,6 @@ npm run test:browser  # Requires installed Google Chrome
 
 Node.js and playwright-core are used only for tests. The static app imports the generated Wasm directly. The Rust tests check the plant solver and boundary conditions, the Node test runs the actual Wasm, and the browser test checks interaction and responsive layout.
 
-This first development stage is for local preview; GitHub Pages publication and its distribution notices are future steps.
-
 ## License
 
-[MIT](LICENSE).
+[MIT](LICENSE). See [third-party notices](licenses/README.md) for distributed dependencies.
