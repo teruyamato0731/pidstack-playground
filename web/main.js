@@ -9,7 +9,7 @@ const fields = [
   ["target", "Goal position", -5, 5, 0.1, "reference-settings"],
   ["max_velocity", "Max velocity (units/s)", 0.1, 5, 0.1, "reference-settings"],
   ["max_acceleration", "Max acceleration (units/s²)", 0.1, 10, 0.1, "reference-settings"],
-  ["output_limit", "Output limit ±", 0.05, 20, 0.05, "plant"],
+  ["output_limit", "Output limit ±", 0.05, 20, 0.05, "limits"],
   ["plant_gain", "Plant static gain G", 0.25, 4, 0.05, "plant"],
   ["plant_tau", "Plant time constant τ (s)", 0.05, 5, 0.05, "plant"],
   ["plant_omega", "Natural frequency ωₙ (rad/s)", 0.25, 12, 0.25, "plant"],
@@ -53,6 +53,35 @@ let pinnedRun = null;
 const pinRun = document.querySelector("#pin-run");
 const clearRun = document.querySelector("#clear-run");
 const plots = new Map();
+const parameterTabs = [...document.querySelectorAll("[data-parameter-tab]")];
+const parameterPanes = [...document.querySelectorAll("[data-parameter-pane]")];
+for (const button of parameterTabs) {
+  button.addEventListener("click", () => {
+    for (const tab of parameterTabs) tab.setAttribute("aria-pressed", String(tab === button));
+    for (const pane of parameterPanes) pane.hidden = pane.dataset.parameterPane !== button.dataset.parameterTab;
+  });
+}
+
+const chartTabs = [...document.querySelectorAll("[data-chart-tab]")];
+let activeChart = "response";
+function syncChartViews() {
+  const available = { response: true, profile: referenceMode.value === "profile", rate: outputSlew.checked };
+  if (!available[activeChart]) activeChart = "response";
+  for (const button of chartTabs) {
+    button.hidden = !available[button.dataset.chartTab];
+    button.setAttribute("aria-pressed", String(button.dataset.chartTab === activeChart));
+  }
+  document.querySelector("#primary-plots").hidden = activeChart !== "response";
+  document.querySelector("#motion-plots").hidden = activeChart !== "profile";
+  document.querySelector("#slew-plot-panel").hidden = activeChart !== "rate";
+}
+for (const button of chartTabs) {
+  button.addEventListener("click", () => {
+    activeChart = button.dataset.chartTab;
+    render();
+  });
+}
+const desktopLayout = window.matchMedia("(min-width: 1024px) and (min-height: 740px)");
 
 function applyTheme(value) {
   if (value === "light" || value === "dark") document.documentElement.dataset.theme = value;
@@ -92,7 +121,6 @@ const separateFf = document.querySelector("#separate_ff_model");
 function updateSlewControls() {
   const enabled = outputSlew.checked;
   document.querySelector("#slew-settings").hidden = !enabled;
-  document.querySelector("#slew-plot-panel").hidden = !enabled;
   document.querySelector("#slew-sample").hidden = !enabled;
   for (const key of ["rise_rate", "fall_rate"]) {
     const { number, slider } = controls.get(key);
@@ -147,7 +175,6 @@ function updateProfileControls() {
     container.hidden = !enabled;
     number.disabled = slider.disabled = !enabled;
   }
-  document.querySelector("#motion-plots").hidden = !enabled;
   document.querySelector("#goal-legend").hidden = !enabled;
   document.querySelector("#response-title").textContent = enabled ? "Profile tracking" : "Step response";
   for (const item of document.querySelectorAll(".profile-sample")) item.hidden = !enabled;
@@ -215,7 +242,9 @@ function draw(svg, data, series, bounds, disturbance, height = 210) {
   const width = Math.max(240, Math.round(svg.getBoundingClientRect().width));
   const narrow = width < 360;
   const left = narrow ? 43 : 50, right = 18, top = 19, bottom = 29;
-  if (narrow && height > 190) height = 180;
+  if (desktopLayout.matches && svg.getBoundingClientRect().height > 0) {
+    height = Math.max(120, Math.round(svg.getBoundingClientRect().height));
+  } else if (narrow && height > 190) height = 180;
   const count = data.length / ROW_SIZE;
   const values = [0];
   for (let i = 0; i < count; i++) for (const s of series) values.push(seriesValue(data, i, s));
@@ -399,6 +428,7 @@ function render() {
   updateProfileControls();
   updateFeedforwardControls();
   updateSlewControls();
+  syncChartViews();
   if (!form.checkValidity()) {
     pinRun.disabled = clearRun.disabled = true;
     error.textContent = "Enter values within the displayed ranges.";

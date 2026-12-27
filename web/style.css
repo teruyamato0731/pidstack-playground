@@ -141,10 +141,15 @@ input[type="range"]::-moz-range-thumb {
 .series-pinned { stroke-dasharray: 8 4; }
 .series-pinned-reference { stroke-dasharray: 2 3; stroke-width: 1.4; }
 .point-pinned, .point-pinned-reference { stroke: var(--pinned); }
-.primary-plots { display: grid; gap: .8rem; min-width: 0; grid-template-columns: minmax(0, 1fr); grid-template-areas: "response" "inspector" "command"; }
-.response-panel { grid-area: response; }
-.command-panel { grid-area: command; }
-.inspector { grid-area: inspector; }
+.pane-tabs, .chart-tabs { display: flex; flex-wrap: wrap; gap: .35rem; margin: .35rem 0; }
+.pane-tabs { padding-bottom: .65rem; border-bottom: 1px solid var(--line); }
+.pane-tabs button { flex: 1 1 auto; padding-inline: .45rem; }
+.pane-tabs button[aria-pressed="true"], .chart-tabs button[aria-pressed="true"] {
+  background: var(--accent-soft); color: var(--accent); border-color: var(--accent);
+}
+.chart-tabs { margin: 0; }
+.chart-stage { min-width: 0; }
+.primary-plots { display: grid; gap: .8rem; min-width: 0; grid-template-columns: minmax(0, 1fr); }
 .plot { padding: .7rem .9rem .35rem; min-width: 0; }
 .plot-heading { flex-wrap: wrap; }
 .legend { display: flex; flex-wrap: wrap; gap: .75rem; font-size: .73rem; font-weight: 600; }
@@ -194,8 +199,30 @@ input[type="range"]::-moz-range-thumb {
 .model span:not(.section-tag) { color: var(--muted); font-size: .7rem; }
 footer { color: var(--muted); font-size: .75rem; margin-top: 1.1rem; line-height: 1.5; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-@media (min-width: 1450px) {
-  .primary-plots { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-areas: "response command" "inspector inspector"; align-items: stretch; }
+@media (min-width: 1024px) and (min-height: 740px) {
+  body { height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
+  .topbar { flex: none; }
+  main { flex: 1; min-height: 0; display: flex; flex-direction: column; padding-block: .65rem .5rem; }
+  .intro { flex: none; margin-bottom: .65rem; }
+  .intro h1 { font-size: 1.65rem; }
+  .intro .eyebrow { display: none; }
+  .intro .lede { margin-top: .2rem; font-size: .77rem; }
+  .workspace { flex: 1; min-height: 0; align-items: stretch; }
+  .sidebar { position: static; max-height: none; overflow-y: auto; padding: .8rem; }
+  .sidebar-heading { position: static; padding-bottom: .4rem; }
+  .results { min-height: 0; gap: .5rem; grid-template-rows: auto auto auto minmax(0, 1fr) auto auto; }
+  .metrics .metric { padding-block: .45rem; }
+  .comparison { padding: .45rem .8rem; }
+  .primary-plots, .motion-plots { height: 100%; min-height: 0; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch; gap: .55rem; }
+  .chart-stage { min-height: 0; display: grid; }
+  .chart-stage > * { min-height: 0; }
+  .plot { display: flex; flex-direction: column; min-height: 0; padding: .55rem .7rem .25rem; }
+  .plot-heading { flex: none; gap: .25rem; }
+  .plot svg { flex: 1 1 0; min-height: 0; height: 0; margin-top: .3rem; }
+  .inspector { padding: .45rem .8rem; }
+  .sample-values { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .3rem .6rem; margin-top: .3rem; padding-top: .3rem; }
+  .model { padding: .4rem .8rem; }
+  footer { flex: none; margin-top: .45rem; font-size: .68rem; }
 }
 @media (max-width: 1100px) {
   .motion-plots { grid-template-columns: 1fr; }
@@ -223,3 +250,5 @@ footer { color: var(--muted); font-size: .75rem; margin-top: 1.1rem; line-height
   .model { grid-template-columns: repeat(2,minmax(0,1fr)); }
   .plot { padding: .7rem .65rem .35rem; }
 }
+
+@media (min-width: 1024px) and (min-height: 740px) and (max-width: 1100px) { .motion-plots { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

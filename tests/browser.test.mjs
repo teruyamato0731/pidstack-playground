@@ -31,6 +31,24 @@ test("browser loads the Wasm, updates charts, validates values, and resets", asy
     await page.goto(`http://127.0.0.1:${server.address().port}/`);
     await page.locator("#status[data-ready=true]").waitFor();
     const response = page.locator("#response-plot .series-response");
+    async function showParameters(group) {
+      const button = page.locator(`[data-parameter-tab="${group}"]`);
+      if (await button.getAttribute("aria-pressed") !== "true") await button.click();
+    }
+    async function assertDesktopFits() {
+      const fit = await page.evaluate(() => {
+        const sidebar = document.querySelector(".sidebar");
+        const results = document.querySelector(".results");
+        return {
+          page: document.documentElement.scrollHeight <= innerHeight + 1,
+          sidebar: sidebar.scrollHeight <= sidebar.clientHeight + 1,
+          charts: results.getBoundingClientRect().bottom <= innerHeight,
+          footer: document.querySelector("footer").getBoundingClientRect().bottom <= innerHeight,
+        };
+      });
+      assert.ok(Object.values(fit).every(Boolean), JSON.stringify(fit));
+    }
+    await assertDesktopFits();
     const initial = await response.getAttribute("d");
     assert.ok(initial && initial.length > 100);
     const initialRmse = await page.locator("#tracking-rmse").textContent();
@@ -52,6 +70,13 @@ test("browser loads the Wasm, updates charts, validates values, and resets", asy
       await page.locator("#theme").selectOption("system");
     }
     assert.ok(wideCommand.x > wideResponse.x, "wide charts should be side-by-side");
+    await assertDesktopFits();
+    await page.setViewportSize({ width: 1280, height: 760 });
+    for (const pane of ["controller", "reference", "plant", "feedforward", "limits"]) {
+      await showParameters(pane);
+      await assertDesktopFits();
+    }
+    await showParameters("controller");
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.locator("#pin-run").click();
     assert.ok(await page.locator("#pinned-details").isVisible());
@@ -61,14 +86,18 @@ test("browser loads the Wasm, updates charts, validates values, and resets", asy
     await page.locator("#sample-time").press("End");
     const pinnedOutput = await page.locator("#sample-pinned-output").textContent();
     assert.equal(pinnedOutput, await page.locator("#sample-output").textContent());
+    await showParameters("controller");
     await page.locator("#kp").fill("0");
+    await showParameters("controller");
     await page.locator("#ki").fill("0");
+    await showParameters("controller");
     await page.locator("#kd").fill("0");
     assert.equal(await page.locator("#sample-output").textContent(), "0.000");
     assert.equal(await page.locator("#sample-pinned-output").textContent(), pinnedOutput);
     assert.equal(await page.locator("#tracking-rmse").textContent(), "1.000");
     assert.ok((await page.locator("#pinned-metrics").textContent()).includes("RMSE Δ"));
     assert.equal(await page.locator("#comparison-warning").isVisible(), false);
+    await showParameters("reference");
     await page.locator("#target").fill("2");
     assert.ok(await page.locator("#comparison-warning").isVisible());
     assert.ok(!(await page.locator("#pinned-metrics").textContent()).includes("RMSE Δ"));
@@ -79,8 +108,10 @@ test("browser loads the Wasm, updates charts, validates values, and resets", asy
     await page.locator("#pin-run").click();
     assert.equal(await page.locator("#sample-pinned-output").textContent(), "0.000");
     assert.equal(await page.locator("#comparison-warning").isVisible(), false);
+    await showParameters("plant");
     await page.locator("#plant_gain").fill("0");
     assert.ok(await page.locator("#pin-run").isDisabled());
+    await showParameters("plant");
     await page.locator("#plant_gain").fill("1");
     await page.locator("#clear-run").click();
     assert.ok(!(await page.locator("#pinned-details").isVisible()));
@@ -90,29 +121,42 @@ test("browser loads the Wasm, updates charts, validates values, and resets", asy
     assert.ok(!(await page.locator("#pinned-details").isVisible()));
     assert.equal(await response.getAttribute("d"), initial);
 
+    await showParameters("controller");
     await page.locator("#kp").fill("0");
+    await showParameters("controller");
     await page.locator("#ki").fill("0");
+    await showParameters("controller");
     await page.locator("#kd").fill("0");
     assert.equal(await page.locator("#final-error").textContent(), "1.000");
     assert.notEqual(await response.getAttribute("d"), initial);
+    await showParameters("plant");
     await page.locator("#plant_tau").fill("0");
     assert.ok(await page.locator("#error").isVisible());
     await page.locator("#reset").click();
     assert.equal(await response.getAttribute("d"), initial);
     assert.equal(await page.locator("#error").isVisible(), false);
+    await showParameters("plant");
     assert.ok(await page.locator("#plant_tau").isVisible());
+    await showParameters("plant");
     assert.ok(!(await page.locator("#plant_omega").isVisible()));
+    await showParameters("plant");
     await page.locator("#plant_model").selectOption("second-order");
+    await showParameters("plant");
     assert.ok(!(await page.locator("#plant_tau").isVisible()));
+    await showParameters("plant");
     assert.ok(await page.locator("#plant_omega").isVisible());
+    await showParameters("plant");
     assert.ok(await page.locator("#plant_damping").isVisible());
     assert.ok((await page.locator("#model-equation").textContent()).includes("ζ"));
     const second = await response.getAttribute("d");
     assert.notEqual(second, initial);
+    await showParameters("plant");
     await page.locator("#plant_damping").fill("1");
     assert.notEqual(await response.getAttribute("d"), second);
+    await showParameters("plant");
     await page.locator("#plant_damping").fill("-0.1");
     assert.ok(await page.locator("#error").isVisible());
+    await showParameters("plant");
     await page.locator("#plant_model").selectOption("first-order");
     assert.equal(await page.locator("#error").isVisible(), false);
     assert.equal(await response.getAttribute("d"), initial);
@@ -120,12 +164,20 @@ test("browser loads the Wasm, updates charts, validates values, and resets", asy
     assert.equal(await page.locator("#plant_model").inputValue(), "first-order");
     assert.equal(await page.locator("#plant_damping").inputValue(), "0.3");
     assert.equal(await page.locator('[data-preset="pid"]').getAttribute("aria-pressed"), "true");
+    await showParameters("reference");
     assert.ok(!(await page.locator("#max_velocity").isVisible()));
     assert.ok(!(await page.locator("#motion-plots").isVisible()));
+    await showParameters("reference");
     await page.locator("#reference_mode").selectOption("profile");
+    await showParameters("reference");
     assert.ok(await page.locator("#max_velocity").isVisible());
+    await showParameters("reference");
     assert.ok(await page.locator("#max_acceleration").isVisible());
+    await page.locator('[data-chart-tab="profile"]').click();
     assert.ok(await page.locator("#motion-plots").isVisible());
+    assert.ok(await page.locator("#velocity-plot").isVisible());
+    await assertDesktopFits();
+    await page.locator('[data-chart-tab="response"]').click();
     assert.equal(await page.locator("#response-title").textContent(), "Profile tracking");
     assert.equal(await page.locator("#response-plot .series-goal").count(), 1);
     assert.equal(await page.locator("#velocity-plot .series-velocity").count(), 1);
@@ -137,6 +189,7 @@ test("browser loads the Wasm, updates charts, validates values, and resets", asy
     const noFF = await response.getAttribute("d");
     const noFFError = Number(await page.locator("#tracking-rmse").textContent());
     assert.ok(!(await page.locator("#ff-legend").isVisible()));
+    await showParameters("feedforward");
     await page.locator("#feedforward_enabled").check();
     assert.ok(await page.locator("#ff-legend").isVisible());
     assert.equal(await page.locator("#command-plot .series-feedforward").count(), 1);
@@ -144,70 +197,109 @@ test("browser loads the Wasm, updates charts, validates values, and resets", asy
     assert.ok(Number(await page.locator("#sample-ff").textContent()) > 0);
     assert.notEqual(await response.getAttribute("d"), noFF);
     assert.ok(Number(await page.locator("#tracking-rmse").textContent()) < noFFError);
+    await showParameters("plant");
     await page.locator("#plant_model").selectOption("second-order");
     assert.ok((await page.locator("#ff-equation").textContent()).includes("ω̂ₙ"));
+    await showParameters("plant");
     await page.locator("#plant_model").selectOption("first-order");
+    await showParameters("feedforward");
     await page.locator("#feedforward_enabled").uncheck();
     assert.equal(await response.getAttribute("d"), noFF);
     assert.equal(await page.locator("#command-plot .series-feedforward").count(), 0);
+    await showParameters("reference");
     await page.locator("#max_velocity").fill("0");
     assert.ok(await page.locator("#error").isVisible());
+    await showParameters("reference");
     await page.locator("#reference_mode").selectOption("step");
     assert.equal(await page.locator("#error").isVisible(), false);
     assert.equal(await response.getAttribute("d"), initial);
     assert.ok(!(await page.locator("#motion-plots").isVisible()));
     assert.ok(!(await page.locator("#slew-plot-panel").isVisible()));
+    await showParameters("limits");
     await page.locator("#output_slew_enabled").check();
+    await page.locator('[data-chart-tab="rate"]').click();
     assert.ok(await page.locator("#slew-plot-panel").isVisible());
+    await assertDesktopFits();
+    await showParameters("limits");
     assert.ok(await page.locator("#rise_rate").isVisible());
+    await showParameters("limits");
     assert.ok(await page.locator("#fall_rate").isVisible());
     assert.equal(await page.locator("#slew-plot .series-bound").count(), 2);
     await page.locator("#sample-time").press("Home");
     assert.equal(await page.locator("#sample-slew").textContent(), "1.000");
     assert.equal(await page.locator("#sample-command").textContent(), "0.020");
+    await showParameters("limits");
     await page.locator("#rise_rate").fill("0.5");
     assert.equal(await page.locator("#sample-slew").textContent(), "0.500");
+    await showParameters("reference");
     await page.locator("#target").fill("-1");
     assert.equal(await page.locator("#sample-slew").textContent(), "-2.000");
+    await showParameters("limits");
     await page.locator("#fall_rate").fill("-1");
     assert.ok(await page.locator("#error").isVisible());
+    await showParameters("limits");
     await page.locator("#output_slew_enabled").uncheck();
     assert.equal(await page.locator("#error").isVisible(), false);
     assert.ok(!(await page.locator("#slew-plot-panel").isVisible()));
     assert.ok(!(await page.locator("#slew-sample").isVisible()));
     await page.locator("#reset").click();
+    await showParameters("plant");
     await page.locator("#plant_gain").fill("0.5");
+    await showParameters("controller");
     await page.locator("#kp").fill("0");
+    await showParameters("controller");
     await page.locator("#ki").fill("0");
+    await showParameters("controller");
     await page.locator("#kd").fill("0");
+    await showParameters("feedforward");
     assert.ok(!(await page.locator("#separate_ff_model").isVisible()));
+    await showParameters("feedforward");
     await page.locator("#feedforward_enabled").check();
+    await showParameters("feedforward");
     assert.ok(await page.locator("#separate_ff_model").isVisible());
     assert.equal(await page.locator("#final-error").textContent(), "0.000");
+    await showParameters("feedforward");
     await page.locator("#separate_ff_model").check();
+    await showParameters("feedforward");
     assert.ok(await page.locator("#ff_gain").isVisible());
+    await showParameters("feedforward");
     assert.ok(!(await page.locator("#ff_tau").isVisible()));
     assert.equal(await page.locator("#final-error").textContent(), "0.500");
+    await showParameters("feedforward");
     await page.locator("#ff_gain").fill("0.5");
     assert.equal(await page.locator("#final-error").textContent(), "0.000");
+    await showParameters("feedforward");
     await page.locator("#ff_gain").fill("0");
     assert.ok(await page.locator("#error").isVisible());
+    await showParameters("feedforward");
     await page.locator("#separate_ff_model").uncheck();
     assert.equal(await page.locator("#error").isVisible(), false);
     await page.locator("#reset").click();
+    await showParameters("reference");
     await page.locator("#reference_mode").selectOption("profile");
+    await showParameters("feedforward");
     await page.locator("#feedforward_enabled").check();
+    await showParameters("feedforward");
     await page.locator("#separate_ff_model").check();
+    await showParameters("feedforward");
     assert.ok(await page.locator("#ff_tau").isVisible());
+    await showParameters("feedforward");
     assert.ok(!(await page.locator("#ff_omega").isVisible()));
+    await showParameters("plant");
     await page.locator("#plant_model").selectOption("second-order");
+    await showParameters("feedforward");
     assert.ok(!(await page.locator("#ff_tau").isVisible()));
+    await showParameters("feedforward");
     assert.ok(await page.locator("#ff_omega").isVisible());
+    await showParameters("feedforward");
     assert.ok(await page.locator("#ff_damping").isVisible());
+    await showParameters("feedforward");
     await page.locator("#ff_omega").fill("0");
     assert.ok(await page.locator("#error").isVisible());
+    await showParameters("feedforward");
     await page.locator("#feedforward_enabled").uncheck();
     assert.equal(await page.locator("#error").isVisible(), false);
+    await showParameters("feedforward");
     assert.ok(!(await page.locator("#ff-model-settings").isVisible()));
     await page.locator("#reset").click();
     assert.equal(await page.locator("#plant_gain").inputValue(), "1");
@@ -215,6 +307,7 @@ test("browser loads the Wasm, updates charts, validates values, and resets", asy
     assert.equal(await page.locator("#rise_rate").inputValue(), "1");
     assert.equal(await page.locator("#fall_rate").inputValue(), "2");
     assert.equal(await page.locator("#max_velocity").inputValue(), "1");
+    await showParameters("controller");
     await page.locator('[data-preset="p"]').click();
     assert.equal(await page.locator("#ki").inputValue(), "0");
     assert.equal(await page.locator("#kd").inputValue(), "0");
@@ -238,13 +331,32 @@ test("browser loads the Wasm, updates charts, validates values, and resets", asy
     assert.equal(await page.locator("html").getAttribute("data-theme"), "light");
     await page.locator("#theme").selectOption("system");
     assert.equal(await page.locator("html").getAttribute("data-theme"), null);
+    await showParameters("plant");
     await page.locator("#plant_model").selectOption("second-order");
+    await showParameters("reference");
     await page.locator("#reference_mode").selectOption("profile");
+    await showParameters("feedforward");
     await page.locator("#feedforward_enabled").check();
+    await showParameters("limits");
     await page.locator("#output_slew_enabled").check();
+    await showParameters("feedforward");
     await page.locator("#separate_ff_model").check();
     await page.locator("#pin-run").click();
     await page.locator("#pinned-details summary").click();
+    await page.setViewportSize({ width: 1280, height: 760 });
+    for (const pane of ["controller", "reference", "plant", "feedforward", "limits"]) {
+      await showParameters(pane);
+      await assertDesktopFits();
+    }
+    for (const view of ["profile", "rate", "response"]) {
+      await page.locator(`[data-chart-tab="${view}"]`).click();
+      await assertDesktopFits();
+      if (screenshotDir && view === "profile") {
+        await page.screenshot({ path: path.join(screenshotDir, "desktop-profile.png") });
+      }
+    }
+    await showParameters("controller");
+    await page.setViewportSize({ width: 1280, height: 900 });
     if (screenshotDir) {
       await page.locator("#theme").selectOption("dark");
       await page.evaluate(() => { window.scrollTo(0, 0); document.querySelector(".sidebar").scrollTop = 0; });
@@ -271,7 +383,9 @@ test("browser loads the Wasm, updates charts, validates values, and resets", asy
     }
     await toggle.click();
     assert.equal(await toggle.getAttribute("aria-expanded"), "true");
+    await showParameters("controller");
     await page.locator("#kp").fill("0");
+    await showParameters("controller");
     assert.ok(await page.locator("#kp").isVisible());
     assert.ok(await page.locator("#settings").isVisible());
     await toggle.click();
