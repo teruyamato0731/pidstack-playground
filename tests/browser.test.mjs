@@ -66,7 +66,18 @@ test("browser loads the Wasm, updates charts, validates values, and resets", asy
         assert.fail(JSON.stringify({ fit, heights }));
       }
     }
+    async function assertReadableParameters(minLabelSize) {
+      const sizes = await page.evaluate(() => ({
+        label: parseFloat(getComputedStyle(document.querySelector('label[for="kp"]')).fontSize),
+        input: parseFloat(getComputedStyle(document.querySelector("#kp")).fontSize),
+        select: parseFloat(getComputedStyle(document.querySelector("#plant_model")).fontSize),
+        check: parseFloat(getComputedStyle(document.querySelector("#pane-feedforward .check")).fontSize),
+        legend: parseFloat(getComputedStyle(document.querySelector("#pane-controller legend")).fontSize),
+      }));
+      assert.ok(Object.values(sizes).every(size => size >= minLabelSize), JSON.stringify(sizes));
+    }
     await assertDesktopFits();
+    await assertReadableParameters(14);
     const initial = await response.getAttribute("d");
     assert.ok(initial && initial.length > 100);
     const initialRmse = await page.locator("#tracking-rmse").textContent();
@@ -91,6 +102,12 @@ test("browser loads the Wasm, updates charts, validates values, and resets", asy
     await assertDesktopFits();
     await page.setViewportSize({ width: 1280, height: 720 });
     await assertDesktopFits();
+    await assertReadableParameters(13.5);
+    if (screenshotDir) {
+      await page.locator("#theme").selectOption("light");
+      await page.screenshot({ path: path.join(screenshotDir, "laptop-light.png") });
+      await page.locator("#theme").selectOption("system");
+    }
 
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.locator("#pin-run").click();
@@ -400,6 +417,7 @@ test("browser loads the Wasm, updates charts, validates values, and resets", asy
 
     assert.ok(await page.locator("#kp").isVisible());
     assert.ok(await page.locator("#settings").isVisible());
+    await assertReadableParameters(14);
     await toggle.click();
     assert.ok(!(await page.locator("#settings").isVisible()));
     assert.equal(await toggle.getAttribute("aria-expanded"), "false");
