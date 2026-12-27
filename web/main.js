@@ -53,33 +53,9 @@ let pinnedRun = null;
 const pinRun = document.querySelector("#pin-run");
 const clearRun = document.querySelector("#clear-run");
 const plots = new Map();
-const parameterTabs = [...document.querySelectorAll("[data-parameter-tab]")];
-const parameterPanes = [...document.querySelectorAll("[data-parameter-pane]")];
-for (const button of parameterTabs) {
-  button.addEventListener("click", () => {
-    for (const tab of parameterTabs) tab.setAttribute("aria-pressed", String(tab === button));
-    for (const pane of parameterPanes) pane.hidden = pane.dataset.parameterPane !== button.dataset.parameterTab;
-  });
-}
-
-const chartTabs = [...document.querySelectorAll("[data-chart-tab]")];
-let activeChart = "response";
 function syncChartViews() {
-  const available = { response: true, profile: referenceMode.value === "profile", rate: outputSlew.checked };
-  if (!available[activeChart]) activeChart = "response";
-  for (const button of chartTabs) {
-    button.hidden = !available[button.dataset.chartTab];
-    button.setAttribute("aria-pressed", String(button.dataset.chartTab === activeChart));
-  }
-  document.querySelector("#primary-plots").hidden = activeChart !== "response";
-  document.querySelector("#motion-plots").hidden = activeChart !== "profile";
-  document.querySelector("#slew-plot-panel").hidden = activeChart !== "rate";
-}
-for (const button of chartTabs) {
-  button.addEventListener("click", () => {
-    activeChart = button.dataset.chartTab;
-    render();
-  });
+  document.querySelector("#motion-plots").hidden = referenceMode.value !== "profile";
+  document.querySelector("#slew-plot-panel").hidden = !outputSlew.checked;
 }
 const desktopLayout = window.matchMedia("(min-width: 1024px) and (min-height: 700px)");
 
@@ -217,8 +193,8 @@ function updatePresets() {
   }
 }
 
-function tickSpacing(span) {
-  const raw = span / 4;
+function tickSpacing(span, intervals = 4) {
+  const raw = span / intervals;
   const base = 10 ** Math.floor(Math.log10(raw));
   const fraction = raw / base;
   return (fraction <= 1 ? 1 : fraction <= 2 ? 2 : fraction <= 5 ? 5 : 10) * base;
@@ -241,10 +217,12 @@ function seriesValue(data, index, series) {
 function draw(svg, data, series, bounds, disturbance, height = 210) {
   const width = Math.max(240, Math.round(svg.getBoundingClientRect().width));
   const narrow = width < 360;
-  const left = narrow ? 43 : 50, right = 18, top = 19, bottom = 29;
+  const left = narrow ? 43 : 50, right = 18;
   if (desktopLayout.matches && svg.getBoundingClientRect().height > 0) {
-    height = Math.max(120, Math.round(svg.getBoundingClientRect().height));
+    height = Math.max(90, Math.round(svg.getBoundingClientRect().height));
   } else if (narrow && height > 190) height = 180;
+  const compact = height < 150;
+  const top = compact ? 16 : 19, bottom = compact ? 23 : 29;
   const count = data.length / ROW_SIZE;
   const values = [0];
   for (let i = 0; i < count; i++) for (const s of series) values.push(seriesValue(data, i, s));
@@ -253,7 +231,7 @@ function draw(svg, data, series, bounds, disturbance, height = 210) {
   let lo = Math.min(...values), hi = Math.max(...values);
   if (hi === lo) { lo -= 1; hi += 1; }
   const pad = (hi - lo) * 0.08;
-  const tick = tickSpacing(hi - lo + 2 * pad);
+  const tick = tickSpacing(hi - lo + 2 * pad, compact ? 2 : 4);
   lo = Math.floor((lo - pad) / tick) * tick;
   hi = Math.ceil((hi + pad) / tick) * tick;
   const maxT = data[data.length - ROW_SIZE];
@@ -273,7 +251,7 @@ function draw(svg, data, series, bounds, disturbance, height = 210) {
   for (let t = 0; t <= maxT; t += narrow ? 5 : 2) {
     const x = px(t);
     svg.append(line(x, top, x, height - bottom, "gridline"),
-      svgElement("text", { x, y: height - 9, class: "axis-label", "text-anchor": "middle" }, `${t} s`));
+      svgElement("text", { x, y: height - (compact ? 5 : 9), class: "axis-label", "text-anchor": "middle" }, `${t} s`));
   }
   if (disturbance !== 0) {
     svg.append(line(px(5), top, px(5), height - bottom, "disturbance"),
@@ -518,8 +496,8 @@ try {
     button.disabled = false;
   }
   sampleTime.disabled = reset.disabled = false;
-  status.textContent = "Rust / WebAssembly ready";
   status.dataset.ready = "true";
+  status.closest(".runtime").hidden = true;
 } catch (exception) {
   status.textContent = "WebAssembly could not load";
   error.textContent = String(exception);

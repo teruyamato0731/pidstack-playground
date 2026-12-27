@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Interactively explore PID control with pidstack and WebAssembly.">
   <title>pidstack playground</title>
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg">
   <link rel="stylesheet" href="./style.css">
 </head>
 <body>
@@ -41,14 +42,7 @@
           </div>
         </div>
         <form id="settings">
-          <div class="pane-tabs" aria-label="Parameter groups">
-            <button type="button" data-parameter-tab="controller" aria-controls="pane-controller" aria-pressed="true">PID</button>
-            <button type="button" data-parameter-tab="reference" aria-controls="pane-reference" aria-pressed="false">Reference</button>
-            <button type="button" data-parameter-tab="plant" aria-controls="pane-plant" aria-pressed="false">Plant</button>
-            <button type="button" data-parameter-tab="feedforward" aria-controls="pane-feedforward" aria-pressed="false">Feedforward</button>
-            <button type="button" data-parameter-tab="limits" aria-controls="pane-limits" aria-pressed="false">Limits</button>
-          </div>
-          <fieldset id="pane-controller" data-parameter-pane="controller">
+          <fieldset id="pane-controller">
             <legend>Controller</legend>
             <div class="preset-row" aria-label="Controller gain presets">
               <button type="button" data-preset="p" aria-pressed="false" disabled>P</button>
@@ -56,36 +50,42 @@
               <button type="button" data-preset="pid" aria-pressed="false" disabled>PID</button>
             </div>
             <div id="gains"></div>
+            <div class="select-row">
             <label class="select-label" for="anti_windup">Anti-windup</label>
             <select id="anti_windup" name="anti_windup"><option value="partial">Partial integration</option><option value="none">None</option></select>
+            </div>
             <label class="check"><input type="checkbox" id="derivative_on_measurement" checked> Derivative on measurement</label>
           </fieldset>
-          <fieldset id="pane-feedforward" data-parameter-pane="feedforward" hidden>
+          <fieldset id="pane-reference">
+            <legend>Reference</legend>
+            <div class="select-row">
+            <label class="select-label plant-select" for="reference_mode">Reference mode</label>
+            <select id="reference_mode" name="reference_mode">
+              <option value="step">Step (direct)</option>
+              <option value="profile">Trapezoidal / triangular</option>
+            </select>
+            </div>
+            <div id="reference-settings"></div>
+          </fieldset>
+          <fieldset id="pane-plant">
+            <legend>Plant</legend>
+            <div class="select-row">
+            <label class="select-label plant-select" for="plant_model">Plant model</label>
+            <select id="plant_model" name="plant_model">
+              <option value="first-order">First-order lag</option>
+              <option value="second-order">Second-order oscillator</option>
+            </select>
+            </div>
+            <div id="plant"></div>
+          </fieldset>
+          <fieldset id="pane-feedforward">
             <legend>Feedforward</legend>
             <label class="check"><input type="checkbox" id="feedforward_enabled"> Model-based feedforward</label>
             <p class="ff-equation" id="ff-equation" hidden></p>
             <label class="check" id="ff-model-toggle" hidden><input type="checkbox" id="separate_ff_model"> Use separate FF model</label>
             <div id="ff-model-settings" hidden></div>
           </fieldset>
-          <fieldset id="pane-reference" data-parameter-pane="reference" hidden>
-            <legend>Reference</legend>
-            <label class="select-label plant-select" for="reference_mode">Reference mode</label>
-            <select id="reference_mode" name="reference_mode">
-              <option value="step">Step (direct)</option>
-              <option value="profile">Trapezoidal / triangular</option>
-            </select>
-            <div id="reference-settings"></div>
-          </fieldset>
-          <fieldset id="pane-plant" data-parameter-pane="plant" hidden>
-            <legend>Plant</legend>
-            <label class="select-label plant-select" for="plant_model">Plant model</label>
-            <select id="plant_model" name="plant_model">
-              <option value="first-order">First-order lag</option>
-              <option value="second-order">Second-order oscillator</option>
-            </select>
-            <div id="plant"></div>
-          </fieldset>
-          <fieldset id="pane-limits" data-parameter-pane="limits" hidden>
+          <fieldset id="pane-limits">
             <legend>Output limits</legend>
             <div id="limits"></div>
             <label class="check"><input type="checkbox" id="output_slew_enabled"> Output slew limit</label>
@@ -115,11 +115,6 @@
             <details><summary>Pinned settings</summary><p id="pinned-settings"></p></details>
           </div>
         </section>
-        <div class="chart-tabs" aria-label="Chart groups">
-          <button type="button" data-chart-tab="response" aria-controls="primary-plots" aria-pressed="true">Response &amp; control</button>
-          <button type="button" data-chart-tab="profile" aria-controls="motion-plots" aria-pressed="false" hidden>Motion profile</button>
-          <button type="button" data-chart-tab="rate" aria-controls="slew-plot-panel" aria-pressed="false" hidden>Command rate</button>
-        </div>
         <div class="chart-stage">
           <div id="primary-plots" class="primary-plots">
             <article class="panel plot response-panel">
@@ -131,10 +126,6 @@
               <svg id="command-plot" role="img" aria-label="Controller command and amplitude limits over time"></svg>
             </article>
           </div>
-          <article class="panel plot" id="slew-plot-panel" hidden>
-            <div class="plot-heading"><div><p class="section-tag">CONTROL / SLEW</p><h2>Command rate</h2></div><div class="legend"><span class="key command">Δu/Δt</span><span class="key bound">Rise / fall limits</span></div></div>
-            <svg id="slew-plot" role="img" aria-label="Command rate and asymmetric slew bounds over time"></svg>
-          </article>
           <section id="motion-plots" class="motion-plots" aria-label="Generated motion profile" hidden>
             <article class="panel plot">
               <div class="plot-heading"><div><p class="section-tag">03 / PROFILE</p><h2>Reference velocity</h2></div><div class="legend"><span class="key velocity">units/s</span><span class="key bound">Limits</span></div></div>
@@ -145,6 +136,10 @@
               <svg id="acceleration-plot" role="img" aria-label="Reference acceleration and limits over time"></svg>
             </article>
           </section>
+          <article class="panel plot" id="slew-plot-panel" hidden>
+            <div class="plot-heading"><div><p class="section-tag">CONTROL / SLEW</p><h2>Command rate</h2></div><div class="legend"><span class="key command">Δu/Δt</span><span class="key bound">Rise / fall limits</span></div></div>
+            <svg id="slew-plot" role="img" aria-label="Command rate and asymmetric slew bounds over time"></svg>
+          </article>
         </div>
         <section class="panel inspector" aria-label="Sample inspector">
           <div class="inspect-top">
