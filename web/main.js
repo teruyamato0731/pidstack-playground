@@ -54,8 +54,13 @@ const pinRun = document.querySelector("#pin-run");
 const clearRun = document.querySelector("#clear-run");
 const plots = new Map();
 function syncChartViews() {
-  document.querySelector("#motion-plots").hidden = referenceMode.value !== "profile";
-  document.querySelector("#slew-plot-panel").hidden = !outputSlew.checked;
+  const profile = referenceMode.value === "profile";
+  const slew = outputSlew.checked;
+  document.querySelector("#motion-plots").hidden = !profile;
+  document.querySelector("#slew-plot-panel").hidden = !slew;
+  const results = document.querySelector(".results");
+  results.classList.toggle("multiple-charts", profile || slew);
+  results.classList.toggle("all-charts", profile && slew);
 }
 const desktopLayout = window.matchMedia("(min-width: 1024px) and (min-height: 700px)");
 
