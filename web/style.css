@@ -313,13 +313,13 @@ footer { color: var(--muted); font-size: .75rem; margin-top: 1.1rem; line-height
 /* Keep parameter groups in view; only the sidebar can scroll on a compact desktop. */
 @media (min-width: 801px) {
   .sidebar { padding: .75rem .85rem; }
-  .sidebar fieldset { padding: .4rem 0 0; margin: .6rem 0 0; }
+  .sidebar fieldset { padding: .32rem 0 0; margin: .5rem 0 0; }
   .sidebar legend { color: var(--accent); font-size: .9rem; }
   .sidebar .preset-row { padding: .15rem; margin-bottom: .3rem; }
   .sidebar .preset-row button { padding-block: .3rem; font-size: .875rem; }
-  .sidebar .control { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(48px, .8fr) 3.85rem;
-    column-gap: .4rem; margin-bottom: .25rem; min-height: 28px; }
-  .sidebar .control label { grid-column: 1; grid-row: 1; font-size: .875rem; line-height: 1.2; }
+  .sidebar .control { display: grid; grid-template-columns: minmax(0, 1.85fr) minmax(52px, .7fr) 3.85rem;
+    column-gap: .4rem; margin-bottom: .22rem; min-height: 26px; }
+  .sidebar .control label { grid-column: 1; grid-row: 1; font-size: .875rem; line-height: 1.2; font-weight: 500; }
   .sidebar .control input[type="range"] { grid-column: 2; grid-row: 1; margin: 0; height: 24px; }
   .sidebar .control input[type="number"] { grid-column: 3; grid-row: 1; padding: .24rem .3rem; font-size: .875rem; }
   .sidebar .select-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.65fr); align-items: center; gap: .4rem; margin: .15rem 0 .3rem; }
@@ -334,8 +334,9 @@ footer { color: var(--muted); font-size: .75rem; margin-top: 1.1rem; line-height
   .sidebar .sidebar-heading { padding-top: .05rem; padding-bottom: .3rem; }
   .sidebar { padding-block: .6rem; }
   .sidebar fieldset { padding-top: .25rem; margin-top: .4rem; }
-  .sidebar .control { min-height: 23px; margin-bottom: .15rem; }
+  .sidebar .control { min-height: 23px; margin-bottom: .12rem; }
   .sidebar .control label { font-size: .84375rem; }
+  .sidebar .control input[type="range"] { height: 20px; }
   .sidebar .control input[type="number"], .sidebar .select-row select { padding-block: .16rem; }
   .sidebar .preset-row { margin-bottom: .15rem; }
   .sidebar .preset-row button { padding-block: .2rem; }

@@ -57,9 +57,9 @@ test("browser loads the Wasm, updates charts, validates values, and resets", asy
         };
       }, allowSidebarScroll);
       if (!Object.values(fit).every(Boolean)) {
-        const heights = await page.evaluate(() => [...document.querySelectorAll(".results, .results > *, .chart-stage svg")]
+        const heights = await page.evaluate(() => [...document.querySelectorAll(".sidebar, .sidebar fieldset, .sidebar .control, .results, .results > *, .chart-stage svg")]
           .filter(node => node.getBoundingClientRect().width > 0)
-          .map(node => [node.id || node.className, Math.round(node.getBoundingClientRect().height)]));
+          .map(node => [node.id || node.className, Math.round(node.getBoundingClientRect().height), node.scrollHeight, node.clientHeight]));
         if (process.env.PLAYGROUND_SCREENSHOTS) {
           await page.screenshot({ path: path.join(process.env.PLAYGROUND_SCREENSHOTS, "layout-failure.png") });
         }
