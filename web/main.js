@@ -81,7 +81,7 @@ for (const button of chartTabs) {
     render();
   });
 }
-const desktopLayout = window.matchMedia("(min-width: 1024px) and (min-height: 740px)");
+const desktopLayout = window.matchMedia("(min-width: 1024px) and (min-height: 700px)");
 
 function applyTheme(value) {
   if (value === "light" || value === "dark") document.documentElement.dataset.theme = value;

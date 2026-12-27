@@ -44,6 +44,9 @@ test("browser loads the Wasm, updates charts, validates values, and resets", asy
           sidebar: sidebar.scrollHeight <= sidebar.clientHeight + 1,
           charts: results.getBoundingClientRect().bottom <= innerHeight,
           footer: document.querySelector("footer").getBoundingClientRect().bottom <= innerHeight,
+          readablePlots: [...document.querySelectorAll(".chart-stage svg")]
+            .filter(svg => svg.getBoundingClientRect().width > 0)
+            .every(svg => svg.getBoundingClientRect().height >= 140),
         };
       });
       assert.ok(Object.values(fit).every(Boolean), JSON.stringify(fit));
@@ -71,7 +74,7 @@ test("browser loads the Wasm, updates charts, validates values, and resets", asy
     }
     assert.ok(wideCommand.x > wideResponse.x, "wide charts should be side-by-side");
     await assertDesktopFits();
-    await page.setViewportSize({ width: 1280, height: 760 });
+    await page.setViewportSize({ width: 1280, height: 720 });
     for (const pane of ["controller", "reference", "plant", "feedforward", "limits"]) {
       await showParameters(pane);
       await assertDesktopFits();
@@ -343,7 +346,9 @@ test("browser loads the Wasm, updates charts, validates values, and resets", asy
     await page.locator("#separate_ff_model").check();
     await page.locator("#pin-run").click();
     await page.locator("#pinned-details summary").click();
-    await page.setViewportSize({ width: 1280, height: 760 });
+    assert.ok(await page.locator("#pinned-settings").isVisible());
+    await page.locator("#pinned-details summary").click();
+    await page.setViewportSize({ width: 1280, height: 720 });
     for (const pane of ["controller", "reference", "plant", "feedforward", "limits"]) {
       await showParameters(pane);
       await assertDesktopFits();
