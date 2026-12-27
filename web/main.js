@@ -9,7 +9,7 @@ const fields = [
   ["target", "Goal position", -5, 5, 0.1, "reference-settings"],
   ["max_velocity", "Max velocity (units/s)", 0.1, 5, 0.1, "reference-settings"],
   ["max_acceleration", "Max acceleration (units/s²)", 0.1, 10, 0.1, "reference-settings"],
-  ["output_limit", "Output limit ±", 0.05, 20, 0.05, "plant"],
+  ["output_limit", "Output limit ±", 0.05, 20, 0.05, "limits"],
   ["plant_gain", "Plant static gain G", 0.25, 4, 0.05, "plant"],
   ["plant_tau", "Plant time constant τ (s)", 0.05, 5, 0.05, "plant"],
   ["plant_omega", "Natural frequency ωₙ (rad/s)", 0.25, 12, 0.25, "plant"],
@@ -24,6 +24,20 @@ const fields = [
 ];
 const form = document.querySelector("#settings");
 const error = document.querySelector("#error");
+const parametersToggle = document.querySelector("#parameters-toggle");
+const narrowLayout = window.matchMedia("(max-width: 800px)");
+function setParametersExpanded(expanded) {
+  form.hidden = !expanded;
+  parametersToggle.textContent = expanded ? "Hide" : "Adjust";
+  parametersToggle.setAttribute("aria-expanded", String(expanded));
+}
+function syncParametersLayout() {
+  parametersToggle.hidden = !narrowLayout.matches;
+  setParametersExpanded(!narrowLayout.matches);
+}
+syncParametersLayout();
+narrowLayout.addEventListener("change", syncParametersLayout);
+parametersToggle.addEventListener("click", () => setParametersExpanded(form.hidden));
 const status = document.querySelector("#status");
 const reset = document.querySelector("#reset");
 const plantModel = document.querySelector("#plant_model");
@@ -39,6 +53,16 @@ let pinnedRun = null;
 const pinRun = document.querySelector("#pin-run");
 const clearRun = document.querySelector("#clear-run");
 const plots = new Map();
+function syncChartViews() {
+  const profile = referenceMode.value === "profile";
+  const slew = outputSlew.checked;
+  document.querySelector("#motion-plots").hidden = !profile;
+  document.querySelector("#slew-plot-panel").hidden = !slew;
+  const results = document.querySelector(".results");
+  results.classList.toggle("multiple-charts", profile || slew);
+  results.classList.toggle("all-charts", profile && slew);
+}
+const desktopLayout = window.matchMedia("(min-width: 1024px) and (min-height: 700px)");
 
 function applyTheme(value) {
   if (value === "light" || value === "dark") document.documentElement.dataset.theme = value;
@@ -78,7 +102,6 @@ const separateFf = document.querySelector("#separate_ff_model");
 function updateSlewControls() {
   const enabled = outputSlew.checked;
   document.querySelector("#slew-settings").hidden = !enabled;
-  document.querySelector("#slew-plot-panel").hidden = !enabled;
   document.querySelector("#slew-sample").hidden = !enabled;
   for (const key of ["rise_rate", "fall_rate"]) {
     const { number, slider } = controls.get(key);
@@ -133,7 +156,6 @@ function updateProfileControls() {
     container.hidden = !enabled;
     number.disabled = slider.disabled = !enabled;
   }
-  document.querySelector("#motion-plots").hidden = !enabled;
   document.querySelector("#goal-legend").hidden = !enabled;
   document.querySelector("#response-title").textContent = enabled ? "Profile tracking" : "Step response";
   for (const item of document.querySelectorAll(".profile-sample")) item.hidden = !enabled;
@@ -176,8 +198,8 @@ function updatePresets() {
   }
 }
 
-function tickSpacing(span) {
-  const raw = span / 4;
+function tickSpacing(span, intervals = 4) {
+  const raw = span / intervals;
   const base = 10 ** Math.floor(Math.log10(raw));
   const fraction = raw / base;
   return (fraction <= 1 ? 1 : fraction <= 2 ? 2 : fraction <= 5 ? 5 : 10) * base;
@@ -197,9 +219,15 @@ function seriesValue(data, index, series) {
   return series.col === undefined ? series.value : data[index * ROW_SIZE + series.col];
 }
 
-function draw(svg, data, series, bounds, disturbance, height = 214) {
-  const width = Math.max(280, Math.round(svg.getBoundingClientRect().width));
-  const left = 46, right = 18, top = 15, bottom = 28;
+function draw(svg, data, series, bounds, disturbance, height = 210) {
+  const width = Math.max(240, Math.round(svg.getBoundingClientRect().width));
+  const narrow = width < 360;
+  const left = narrow ? 43 : 50, right = 18;
+  if (desktopLayout.matches && svg.getBoundingClientRect().height > 0) {
+    height = Math.max(90, Math.round(svg.getBoundingClientRect().height));
+  } else if (narrow && height > 190) height = 180;
+  const compact = height < 150;
+  const top = compact ? 16 : 19, bottom = compact ? 23 : 29;
   const count = data.length / ROW_SIZE;
   const values = [0];
   for (let i = 0; i < count; i++) for (const s of series) values.push(seriesValue(data, i, s));
@@ -208,7 +236,7 @@ function draw(svg, data, series, bounds, disturbance, height = 214) {
   let lo = Math.min(...values), hi = Math.max(...values);
   if (hi === lo) { lo -= 1; hi += 1; }
   const pad = (hi - lo) * 0.08;
-  const tick = tickSpacing(hi - lo + 2 * pad);
+  const tick = tickSpacing(hi - lo + 2 * pad, compact ? 2 : 4);
   lo = Math.floor((lo - pad) / tick) * tick;
   hi = Math.ceil((hi + pad) / tick) * tick;
   const maxT = data[data.length - ROW_SIZE];
@@ -225,10 +253,10 @@ function draw(svg, data, series, bounds, disturbance, height = 214) {
     svg.append(line(left, y, width - right, y, zero ? "gridline zero-line" : "gridline"),
       svgElement("text", { x: left - 8, y: y + 4, class: "axis-label", "text-anchor": "end" }, (zero ? 0 : v).toFixed(precision)));
   }
-  for (let t = 0; t <= maxT; t += 2) {
+  for (let t = 0; t <= maxT; t += narrow ? 5 : 2) {
     const x = px(t);
     svg.append(line(x, top, x, height - bottom, "gridline"),
-      svgElement("text", { x, y: height - 9, class: "axis-label", "text-anchor": "middle" }, `${t} s`));
+      svgElement("text", { x, y: height - (compact ? 5 : 9), class: "axis-label", "text-anchor": "middle" }, `${t} s`));
   }
   if (disturbance !== 0) {
     svg.append(line(px(5), top, px(5), height - bottom, "disturbance"),
@@ -254,11 +282,18 @@ function draw(svg, data, series, bounds, disturbance, height = 214) {
   plots.set(svg, { width, left, right, px, py, cursor, points, series, maxT });
 }
 
+function updateRangeFill(slider) {
+  const min = Number(slider.min), max = Number(slider.max);
+  const progress = max > min ? (slider.valueAsNumber - min) / (max - min) * 100 : 0;
+  slider.style.setProperty("--range-progress", Math.max(0, Math.min(100, progress)) + "%");
+}
+
 function inspectSample(index) {
   if (!currentData) return;
   const count = currentData.length / ROW_SIZE;
   index = Math.max(0, Math.min(count - 1, index));
   sampleTime.value = index;
+  updateRangeFill(sampleTime);
   const [time, reference, output, command, velocity, acceleration, ff] =
     currentData.subarray(index * ROW_SIZE, (index + 1) * ROW_SIZE);
   document.querySelector("#sample-label").textContent = time.toFixed(2) + " s";
@@ -370,11 +405,13 @@ function updateComparison() {
 }
 
 function render() {
+  for (const { slider } of controls.values()) updateRangeFill(slider);
   updatePresets();
   updatePlantControls();
   updateProfileControls();
   updateFeedforwardControls();
   updateSlewControls();
+  syncChartViews();
   if (!form.checkValidity()) {
     pinRun.disabled = clearRun.disabled = true;
     error.textContent = "Enter values within the displayed ranges.";
@@ -464,8 +501,8 @@ try {
     button.disabled = false;
   }
   sampleTime.disabled = reset.disabled = false;
-  status.textContent = "Rust / WebAssembly ready";
   status.dataset.ready = "true";
+  status.closest(".runtime").hidden = true;
 } catch (exception) {
   status.textContent = "WebAssembly could not load";
   error.textContent = String(exception);

@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Interactively explore PID control with pidstack and WebAssembly.">
   <title>pidstack playground</title>
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg">
   <link rel="stylesheet" href="./style.css">
 </head>
 <body>
@@ -25,17 +26,23 @@
   <main>
     <section class="intro">
       <div>
-        <p class="eyebrow">CONTROL LAB / 01</p>
-        <h1>PID controller</h1>
-        <p class="lede">Tune a sampled controller and observe the plant response in real time.</p>
+        <p class="eyebrow">INTERACTIVE CONTROL LAB</p>
+        <h1>PID Playground</h1>
+        <p class="lede">An interactive workspace for exploring PID control, feedforward, and plant dynamics.</p>
       </div>
       <div class="runtime"><span class="dot" aria-hidden="true"></span><span id="status" role="status">Loading WebAssembly…</span></div>
     </section>
     <div class="workspace">
       <aside class="panel sidebar">
-        <div class="panel-heading"><div><p class="section-tag">INPUT</p><h2>Parameters</h2></div><button type="button" id="reset" disabled>Reset all</button></div>
+        <div class="panel-heading sidebar-heading">
+          <div><p class="section-tag">CONTROL SETUP</p><h2>Parameters</h2></div>
+          <div class="parameter-actions">
+            <button type="button" id="parameters-toggle" aria-controls="settings" aria-expanded="true" hidden>Hide</button>
+            <button type="button" id="reset" disabled>Reset all</button>
+          </div>
+        </div>
         <form id="settings">
-          <fieldset>
+          <fieldset id="pane-controller">
             <legend>Controller</legend>
             <div class="preset-row" aria-label="Controller gain presets">
               <button type="button" data-preset="p" aria-pressed="false" disabled>P</button>
@@ -43,39 +50,52 @@
               <button type="button" data-preset="pid" aria-pressed="false" disabled>PID</button>
             </div>
             <div id="gains"></div>
+            <div class="select-row">
             <label class="select-label" for="anti_windup">Anti-windup</label>
             <select id="anti_windup" name="anti_windup"><option value="partial">Partial integration</option><option value="none">None</option></select>
+            </div>
             <label class="check"><input type="checkbox" id="derivative_on_measurement" checked> Derivative on measurement</label>
+          </fieldset>
+          <fieldset id="pane-reference">
+            <legend>Reference</legend>
+            <div class="select-row">
+            <label class="select-label plant-select" for="reference_mode">Reference</label>
+            <select id="reference_mode" name="reference_mode">
+              <option value="step">Step (direct)</option>
+              <option value="profile">Trapezoidal / triangular</option>
+            </select>
+            </div>
+            <div id="reference-settings"></div>
+          </fieldset>
+          <fieldset id="pane-plant">
+            <legend>Plant</legend>
+            <div class="select-row">
+            <label class="select-label plant-select" for="plant_model">Plant</label>
+            <select id="plant_model" name="plant_model">
+              <option value="first-order">First-order lag</option>
+              <option value="second-order">Second-order oscillator</option>
+            </select>
+            </div>
+            <div id="plant"></div>
+          </fieldset>
+          <fieldset id="pane-feedforward">
+            <legend>Feedforward</legend>
             <label class="check"><input type="checkbox" id="feedforward_enabled"> Model-based feedforward</label>
             <p class="ff-equation" id="ff-equation" hidden></p>
             <label class="check" id="ff-model-toggle" hidden><input type="checkbox" id="separate_ff_model"> Use separate FF model</label>
             <div id="ff-model-settings" hidden></div>
           </fieldset>
-          <fieldset>
-            <legend>Reference</legend>
-            <label class="select-label plant-select" for="reference_mode">Reference mode</label>
-            <select id="reference_mode" name="reference_mode">
-              <option value="step">Step (direct)</option>
-              <option value="profile">Trapezoidal / triangular</option>
-            </select>
-            <div id="reference-settings"></div>
-          </fieldset>
-          <fieldset>
-            <legend>Plant &amp; limits</legend>
-            <label class="select-label plant-select" for="plant_model">Plant model</label>
-            <select id="plant_model" name="plant_model">
-              <option value="first-order">First-order lag</option>
-              <option value="second-order">Second-order oscillator</option>
-            </select>
-            <div id="plant"></div>
+          <fieldset id="pane-limits">
+            <legend>Output limits</legend>
+            <div id="limits"></div>
             <label class="check"><input type="checkbox" id="output_slew_enabled"> Output slew limit</label>
             <div id="slew-settings" hidden></div>
           </fieldset>
-          <p class="error" id="error" role="alert" hidden></p>
         </form>
+        <p class="error" id="error" role="alert" hidden></p>
       </aside>
       <section class="results" aria-label="Simulation results">
-        <div class="metrics" aria-live="polite">
+        <div class="metrics" aria-label="Performance metrics" aria-live="polite">
           <div class="metric"><span>Final error</span><strong id="final-error">—</strong><small>Goal − output</small></div>
           <div class="metric"><span>Tracking RMSE</span><strong id="tracking-rmse">—</strong><small>Reference − output</small></div>
           <div class="metric"><span>Overshoot</span><strong id="overshoot">—</strong><small>Peak beyond target</small></div>
@@ -83,56 +103,59 @@
         </div>
         <section class="panel comparison" aria-label="Run comparison">
           <div class="panel-heading">
-            <div><p class="section-tag">COMPARE</p><h2>Compare runs</h2></div>
+            <div><h2>Compare runs</h2><p id="comparison-help">Pin a run, then adjust parameters.</p></div>
             <div class="comparison-actions">
-              <button type="button" id="pin-run" disabled>Pin current run</button>
+              <button type="button" id="pin-run" class="primary" disabled>Pin current run</button>
               <button type="button" id="clear-run" disabled>Clear</button>
             </div>
           </div>
-          <p id="comparison-help">Pin a run, then change the parameters to compare responses.</p>
           <div id="pinned-details" hidden>
             <p id="pinned-metrics" aria-live="polite"></p>
             <p id="comparison-warning" hidden>Plant, disturbance or reference differs. Compare the curves descriptively rather than as a tuning-only comparison.</p>
             <details><summary>Pinned settings</summary><p id="pinned-settings"></p></details>
           </div>
         </section>
-        <article class="panel plot">
-          <div class="plot-heading"><div><p class="section-tag">01 / RESPONSE</p><h2 id="response-title">Step response</h2></div><div class="legend"><span class="key goal" id="goal-legend" hidden>Goal</span><span class="key reference">Reference</span><span class="key response">Output</span><span class="key pinned" id="pinned-output-legend" hidden>Pinned output</span><span class="key pinned-reference" id="pinned-reference-legend" hidden>Pinned reference</span></div></div>
-          <svg id="response-plot" role="img" aria-label="Reference and measured plant response over time"></svg>
-        </article>
-        <article class="panel plot">
-          <div class="plot-heading"><div><p class="section-tag">02 / CONTROL</p><h2>Control input</h2></div><div class="legend"><span class="key command">Command</span><span class="key feedforward" id="ff-legend" hidden>Raw FF</span><span class="key bound">Current limits</span><span class="key pinned" id="pinned-command-legend" hidden>Pinned command</span></div></div>
-          <svg id="command-plot" role="img" aria-label="Controller command and amplitude limits over time"></svg>
-        </article>
-        <article class="panel plot" id="slew-plot-panel" hidden>
-          <div class="plot-heading"><div><p class="section-tag">CONTROL / SLEW</p><h2>Command rate</h2></div><div class="legend"><span class="key command">Δu/Δt</span><span class="key bound">Rise / fall limits</span></div></div>
-          <svg id="slew-plot" role="img" aria-label="Command rate and asymmetric slew bounds over time"></svg>
-        </article>
-        <section id="motion-plots" class="motion-plots" aria-label="Generated motion profile" hidden>
-          <article class="panel plot">
-            <div class="plot-heading"><div><p class="section-tag">03 / PROFILE</p><h2>Reference velocity</h2></div><div class="legend"><span class="key velocity">units/s</span><span class="key bound">Limits</span></div></div>
-            <svg id="velocity-plot" role="img" aria-label="Reference velocity and limits over time"></svg>
+        <div class="chart-stage">
+          <div id="primary-plots" class="primary-plots">
+            <article class="panel plot response-panel">
+              <div class="plot-heading"><div><p class="section-tag">01 / RESPONSE</p><h2 id="response-title">Step response</h2></div><div class="legend"><span class="key goal" id="goal-legend" hidden>Goal</span><span class="key reference">Reference</span><span class="key response">Output</span><span class="key pinned" id="pinned-output-legend" hidden>Pinned</span><span class="key pinned-reference" id="pinned-reference-legend" hidden>Pinned reference</span></div></div>
+              <svg id="response-plot" role="img" aria-label="Reference and measured plant response over time"></svg>
+            </article>
+            <article class="panel plot command-panel">
+              <div class="plot-heading"><div><p class="section-tag">02 / CONTROL</p><h2>Control input</h2></div><div class="legend"><span class="key command">Command</span><span class="key feedforward" id="ff-legend" hidden>Raw FF</span><span class="key bound">Limits</span><span class="key pinned" id="pinned-command-legend" hidden>Pinned</span></div></div>
+              <svg id="command-plot" role="img" aria-label="Controller command and amplitude limits over time"></svg>
+            </article>
+          </div>
+          <section id="motion-plots" class="motion-plots" aria-label="Generated motion profile" hidden>
+            <article class="panel plot">
+              <div class="plot-heading"><div><p class="section-tag">03 / PROFILE</p><h2>Reference velocity</h2></div><div class="legend"><span class="key velocity">units/s</span><span class="key bound">Limits</span></div></div>
+              <svg id="velocity-plot" role="img" aria-label="Reference velocity and limits over time"></svg>
+            </article>
+            <article class="panel plot">
+              <div class="plot-heading"><div><p class="section-tag">04 / PROFILE</p><h2>Reference acceleration</h2></div><div class="legend"><span class="key acceleration">units/s²</span><span class="key bound">Limits</span></div></div>
+              <svg id="acceleration-plot" role="img" aria-label="Reference acceleration and limits over time"></svg>
+            </article>
+          </section>
+          <article class="panel plot" id="slew-plot-panel" hidden>
+            <div class="plot-heading"><div><p class="section-tag">CONTROL / SLEW</p><h2>Command rate</h2></div><div class="legend"><span class="key command">Δu/Δt</span><span class="key bound">Rise / fall limits</span></div></div>
+            <svg id="slew-plot" role="img" aria-label="Command rate and asymmetric slew bounds over time"></svg>
           </article>
-          <article class="panel plot">
-            <div class="plot-heading"><div><p class="section-tag">04 / PROFILE</p><h2>Reference acceleration</h2></div><div class="legend"><span class="key acceleration">units/s²</span><span class="key bound">Limits</span></div></div>
-            <svg id="acceleration-plot" role="img" aria-label="Reference acceleration and limits over time"></svg>
-          </article>
-        </section>
+        </div>
         <section class="panel inspector" aria-label="Sample inspector">
           <div class="inspect-top">
             <label for="sample-time"><span class="section-tag">INSPECT SAMPLE</span><strong id="sample-label">—</strong></label>
             <input id="sample-time" type="range" min="0" max="500" step="1" value="0" disabled aria-label="Inspect simulation time">
           </div>
           <div class="sample-values">
-            <div><span>Reference</span><strong id="sample-reference">—</strong></div>
-            <div><span>Output</span><strong id="sample-output">—</strong></div>
-            <div><span>Command</span><strong id="sample-command">—</strong></div>
-            <div class="pinned-sample" hidden><span>Pinned output</span><strong id="sample-pinned-output">—</strong></div>
-            <div class="pinned-sample" hidden><span>Pinned command</span><strong id="sample-pinned-command">—</strong></div>
-            <div id="slew-sample" hidden><span>Command rate (units/s)</span><strong id="sample-slew">—</strong></div>
+            <div><span class="reference">Reference</span><strong id="sample-reference">—</strong></div>
+            <div><span class="response">Output</span><strong id="sample-output">—</strong></div>
+            <div><span class="command">Command</span><strong id="sample-command">—</strong></div>
+            <div class="pinned-sample" hidden><span title="Pinned output">Pinned out.</span><strong id="sample-pinned-output">—</strong></div>
+            <div class="pinned-sample" hidden><span title="Pinned command">Pinned cmd.</span><strong id="sample-pinned-command">—</strong></div>
+            <div id="slew-sample" hidden><span>Command rate</span><strong id="sample-slew">—</strong></div>
             <div id="ff-sample" hidden><span>Raw FF</span><strong id="sample-ff">—</strong></div>
-            <div class="profile-sample" hidden><span>Ref. velocity</span><strong id="sample-velocity">—</strong></div>
-            <div class="profile-sample" hidden><span>Ref. acceleration</span><strong id="sample-acceleration">—</strong></div>
+            <div class="profile-sample" hidden><span title="Reference velocity">Ref. vel.</span><strong id="sample-velocity">—</strong></div>
+            <div class="profile-sample" hidden><span>Ref. accel.</span><strong id="sample-acceleration">—</strong></div>
           </div>
         </section>
         <div class="model">

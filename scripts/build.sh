@@ -27,6 +27,6 @@ fi
 [[ "$("$bindgen" --version)" == "wasm-bindgen $version" ]]
 cargo build --locked --release --target wasm32-unknown-unknown
 mkdir -p dist/pkg
-cp web/index.html web/style.css web/main.js dist/
+cp web/index.html web/style.css web/main.js web/favicon.svg dist/
 "$bindgen" --target web --out-dir dist/pkg \
   target/wasm32-unknown-unknown/release/pidstack_playground.wasm
