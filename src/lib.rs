@@ -12,6 +12,7 @@ use wasm_bindgen::prelude::*;
 const DT: f64 = 0.02;
 const STEPS: usize = 500;
 const DISTURBANCE_STEP: usize = 250;
+const RETURN_STEP: usize = STEPS / 2;
 const ROW_SIZE: usize = 7;
 
 /// Supported educational plant models.
@@ -32,6 +33,7 @@ pub struct Settings {
     pub tau_d: f64,
     pub target: f64,
     pub profile_enabled: bool,
+    pub return_to_zero: bool,
     pub feedforward_enabled: bool,
     pub max_velocity: f64,
     pub max_acceleration: f64,
@@ -63,6 +65,7 @@ impl Default for Settings {
             tau_d: 0.05,
             target: 1.0,
             profile_enabled: false,
+            return_to_zero: false,
             feedforward_enabled: false,
             max_velocity: 1.0,
             max_acceleration: 2.0,
@@ -108,6 +111,9 @@ impl Settings {
     }
 
     fn validate(self) -> Result<(), &'static str> {
+        if self.profile_enabled && self.return_to_zero {
+            return Err("Step-and-return is a direct reference mode.");
+        }
         let ranges = [
             (self.kp, 0.0, 20.0),
             (self.ki, 0.0, 20.0),
@@ -237,7 +243,7 @@ pub fn simulate_response(settings: Settings) -> Result<Vec<f64>, &'static str> {
         })
         .map_err(|_| "Invalid motion profile")?;
         let builder = builder.profiler(profiler);
-        let sample = |p: &TrapezoidalProfiler<f64>| p.reference();
+        let sample = |p: &TrapezoidalProfiler<f64>, _target| p.reference();
         if settings.feedforward_enabled {
             let builder = builder.feedforward(|r: ProfileReference<f64>, _dt| {
                 let ff = model_feedforward(nominal, r);
@@ -251,8 +257,8 @@ pub fn simulate_response(settings: Settings) -> Result<Vec<f64>, &'static str> {
     } else {
         // A direct step has no finite velocity/acceleration at the jump.
         // Use the static contribution alone rather than differentiating it.
-        let sample = |_: &DirectReference| ProfileReference {
-            position: settings.target,
+        let sample = |_: &DirectReference, target| ProfileReference {
+            position: target,
             velocity: 0.0,
             acceleration: 0.0,
         };
@@ -272,7 +278,7 @@ pub fn simulate_response(settings: Settings) -> Result<Vec<f64>, &'static str> {
 fn simulate_controller<P, F>(
     settings: Settings,
     builder: ControllerBuilder<f64, P, F>,
-    sample: impl Fn(&P) -> ProfileReference<f64>,
+    sample: impl Fn(&P, f64) -> ProfileReference<f64>,
     last_ff: &Cell<f64>,
 ) -> Result<Vec<f64>, &'static str>
 where
@@ -295,7 +301,7 @@ where
 fn simulate_with_builder<P, F, S>(
     settings: Settings,
     builder: ControllerBuilder<f64, P, F, S>,
-    sample: impl Fn(&P) -> ProfileReference<f64>,
+    sample: impl Fn(&P, f64) -> ProfileReference<f64>,
     last_ff: &Cell<f64>,
 ) -> Result<Vec<f64>, &'static str>
 where
@@ -305,16 +311,26 @@ where
 {
     let mut controller = builder.build().map_err(|_| "Invalid PID configuration")?;
     controller.reset(0.0, 0.0, 0.0);
-    controller.set_target(settings.target);
-    simulate_plant(settings, |y| {
+    let mut target = settings.target;
+    controller.set_target(target);
+    simulate_plant(settings, |step, y| {
+        if settings.return_to_zero && step == RETURN_STEP {
+            target = 0.0;
+            // Preserve the PID state. Resetting here would hide windup.
+            controller.set_target(target);
+        }
         let command = controller.update(y, DT);
-        (sample(controller.profiler()), command, last_ff.get())
+        (
+            sample(controller.profiler(), target),
+            command,
+            last_ff.get(),
+        )
     })
 }
 
 fn simulate_plant(
     settings: Settings,
-    mut update: impl FnMut(f64) -> (ProfileReference<f64>, f64, f64),
+    mut update: impl FnMut(usize, f64) -> (ProfileReference<f64>, f64, f64),
 ) -> Result<Vec<f64>, &'static str> {
     // Exact zero-order-hold transitions for both plants.
     let alpha = -(-DT / settings.plant_tau).exp_m1();
@@ -327,7 +343,7 @@ fn simulate_plant(
     let mut reference = ProfileReference::default();
     for step in 0..STEPS {
         let t = step as f64 * DT;
-        (reference, command, ff) = update(y);
+        (reference, command, ff) = update(step, y);
         samples.extend_from_slice(&[
             t,
             reference.position,
@@ -429,6 +445,56 @@ mod tests {
         let before = data[DISTURBANCE_STEP * ROW_SIZE + 2];
         let after = data[(DISTURBANCE_STEP + 1) * ROW_SIZE + 2];
         assert!(after > before);
+    }
+
+    #[test]
+    fn step_and_return_exposes_windup_without_resetting_the_controller() {
+        let settings = Settings {
+            kp: 1.0,
+            ki: 1.0,
+            kd: 0.0,
+            target: 2.0,
+            output_limit: 1.0,
+            return_to_zero: true,
+            anti_windup: false,
+            ..Settings::default()
+        };
+        let without = simulate_response(settings).unwrap();
+        let with = simulate_response(Settings {
+            anti_windup: true,
+            ..settings
+        })
+        .unwrap();
+        for data in [&without, &with] {
+            assert!(data.chunks_exact(ROW_SIZE).enumerate().all(|(i, row)| {
+                row[1] == if i < RETURN_STEP { 2.0 } else { 0.0 }
+                    && row[3].abs() <= settings.output_limit
+                    && row.iter().all(|x| x.is_finite())
+            }));
+            assert_eq!(data[(RETURN_STEP - 1) * ROW_SIZE + 3], 1.0);
+        }
+        // Both saturate before the return; only the unprotected PI remains
+        // saturated in the wrong direction immediately after the falling step.
+        assert_eq!(without[RETURN_STEP * ROW_SIZE + 3], 1.0);
+        assert!(with[RETURN_STEP * ROW_SIZE + 3] < 0.0);
+        assert!(without[(STEPS - 1) * ROW_SIZE + 2].abs() > 0.2);
+        assert!(with[STEPS * ROW_SIZE + 2].abs() < 0.05);
+        let ff = simulate_response(Settings {
+            feedforward_enabled: true,
+            kp: 0.0,
+            ki: 0.0,
+            ..settings
+        })
+        .unwrap();
+        assert_eq!(ff[(RETURN_STEP - 1) * ROW_SIZE + 6], 2.0);
+        assert_eq!(ff[RETURN_STEP * ROW_SIZE + 6], 0.0);
+        assert!(
+            simulate_response(Settings {
+                profile_enabled: true,
+                ..settings
+            })
+            .is_err()
+        );
     }
 
     #[test]

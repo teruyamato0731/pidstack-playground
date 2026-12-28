@@ -15,7 +15,7 @@
 - Real [pidstack-rs](https://github.com/teruyamato0731/pidstack-rs) Controller running in WebAssembly.
 - First-order lag and second-order oscillator plants; configurable static gain, time constant or natural frequency and damping ratio.
 - Adjustable PID gains, derivative filter, anti-windup, command amplitude and asymmetric slew limits, and disturbance.
-- Direct goal steps or the real pidstack trapezoidal/triangular motion profiler, with velocity and acceleration limits and separate reference motion plots.
+- Direct goal steps, step-and-return experiments or the real pidstack trapezoidal/triangular motion profiler, with velocity and acceleration limits and separate reference motion plots.
 - Optional nominal-model feedforward using the actual pidstack Controller, including reference velocity and acceleration in profiled mode, with optional independent nominal parameters to explore model error.
 - Immediate step-response and command plots with tracking RMSE, final error, overshoot and saturation metrics, synchronized sample inspection, and P/PI/PID gain presets.
 - Pin a run to overlay its output and command against the current settings, inspect paired samples, and compare tracking RMSE.
@@ -34,6 +34,8 @@ With model-based feedforward enabled, the direct step uses only the static term 
 With output slew enabled, the actual Rust Controller limits the total command by separate nonnegative rise and fall magnitudes per second, together with the amplitude limits and anti-windup. The previous command starts at zero. The extra command-rate plot and sample inspector show the signed finite difference of the adopted command, including the first update relative to zero. The final sample repeats the last interval rate rather than inventing another controller update. Zero rates hold the command in that direction.
 
 Use **Pin current run** to keep an in-memory copy of the current valid response and command. Changing settings overlays the new run without recomputing the pinned data. The pinned settings and sample values remain available; RMSE differences are shown only for the same reference, actual plant and input disturbance. The current command bounds are displayed, not the pinned bounds. Pin again to replace it; **Clear**, **Reset all**, or a page reload removes the pinned run.
+
+Use **Windup demo** to replace the current settings and pinned run, and compare the same PI controller with and without anti-windup. The direct reference is 2 for the first five seconds and then returns to zero, with a first-order plant (unit gain and 1 s time constant) and command limit ±1. The unreachable initial goal saturates the command; the pinned run (anti-windup off) accumulates integral error while the current run uses partial integration. The controller state is preserved across the falling step. Change the gains or limits to explore when they differ. You can also select **Step and return (5 s)** independently of the demo. The final error uses the final goal of zero; single-target overshoot is not reported for this mode.
 
 ## Run locally
 

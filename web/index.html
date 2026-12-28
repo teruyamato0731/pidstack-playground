@@ -38,6 +38,7 @@
           <div><p class="section-tag">CONTROL SETUP</p><h2>Parameters</h2></div>
           <div class="parameter-actions">
             <button type="button" id="parameters-toggle" aria-controls="settings" aria-expanded="true" hidden>Hide</button>
+            <button type="button" id="windup-demo" title="Load the same saturated PI experiment with and without anti-windup" disabled>Windup demo</button>
             <button type="button" id="reset" disabled>Reset all</button>
           </div>
         </div>
@@ -62,6 +63,7 @@
             <label class="select-label plant-select" for="reference_mode">Reference</label>
             <select id="reference_mode" name="reference_mode">
               <option value="step">Step (direct)</option>
+              <option value="return">Step and return (5 s)</option>
               <option value="profile">Trapezoidal / triangular</option>
             </select>
             </div>

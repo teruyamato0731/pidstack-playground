@@ -173,3 +173,31 @@ test("separate nominal gain gives a tracking offset through the actual Wasm", ()
     settings.free();
   }
 });
+
+
+test("step and return illustrates integral windup through the actual Wasm bridge", () => {
+  const settings = new Settings();
+  try {
+    settings.kp = settings.ki = 1;
+    settings.kd = 0;
+    settings.target = 2;
+    settings.output_limit = 1;
+    settings.return_to_zero = true;
+    settings.anti_windup = false;
+    const without = simulate(settings);
+    settings.anti_windup = true;
+    const withAw = simulate(settings);
+    for (const data of [without, withAw]) {
+      assert.equal(data[249 * ROW_SIZE + 1], 2);
+      assert.equal(data[250 * ROW_SIZE + 1], 0);
+      assert.equal(data[500 * ROW_SIZE + 1], 0);
+      assert.equal(data[249 * ROW_SIZE + 3], 1);
+    }
+    assert.equal(without[250 * ROW_SIZE + 3], 1);
+    assert.ok(withAw[250 * ROW_SIZE + 3] < 0);
+    assert.ok(Math.abs(without[500 * ROW_SIZE + 2]) > 0.2);
+    assert.ok(Math.abs(withAw[500 * ROW_SIZE + 2]) < 0.05);
+  } finally {
+    settings.free();
+  }
+});

@@ -52,6 +52,7 @@ let currentRun = null;
 let pinnedRun = null;
 const pinRun = document.querySelector("#pin-run");
 const clearRun = document.querySelector("#clear-run");
+const windupDemo = document.querySelector("#windup-demo");
 const plots = new Map();
 function syncChartViews() {
   const profile = referenceMode.value === "profile";
@@ -157,7 +158,7 @@ function updateProfileControls() {
     number.disabled = slider.disabled = !enabled;
   }
   document.querySelector("#goal-legend").hidden = !enabled;
-  document.querySelector("#response-title").textContent = enabled ? "Profile tracking" : "Step response";
+  document.querySelector("#response-title").textContent = enabled ? "Profile tracking" : referenceMode.value === "return" ? "Step and return" : "Step response";
   for (const item of document.querySelectorAll(".profile-sample")) item.hidden = !enabled;
   if (!enabled) {
     plots.delete(document.querySelector("#velocity-plot"));
@@ -175,7 +176,7 @@ function defaults() {
     separateFf.checked = settings.separate_ff_model;
     outputSlew.checked = settings.output_slew_enabled;
     plantModel.value = settings.plant_model === PlantModel.SecondOrder ? "second-order" : "first-order";
-    referenceMode.value = settings.profile_enabled ? "profile" : "step";
+    referenceMode.value = settings.profile_enabled ? "profile" : settings.return_to_zero ? "return" : "step";
     updatePlantControls();
     updateProfileControls();
     updateFeedforwardControls();
@@ -340,7 +341,7 @@ function runDetails(settings, data) {
   const limit = settings.output_limit;
   const reference = settings.profile_enabled
     ? ["profile", target, settings.max_velocity, settings.max_acceleration]
-    : ["step", target];
+    : [settings.return_to_zero ? "return" : "step", target];
   const plant = settings.plant_model === PlantModel.SecondOrder
     ? ["second order", settings.plant_gain, settings.plant_omega, settings.plant_damping]
     : ["first order", settings.plant_gain, settings.plant_tau];
@@ -354,7 +355,7 @@ function runDetails(settings, data) {
     : `${plant[0]}, G=${plant[1]}, τ=${plant[2]}`;
   const referenceText = settings.profile_enabled
     ? `profile, goal=${target}, vmax=${settings.max_velocity}, amax=${settings.max_acceleration}`
-    : `step, goal=${target}`;
+    : settings.return_to_zero ? `step and return, goal=${target} → 0 at 5 s` : `step, goal=${target}`;
   const summary = [
     `Kp=${settings.kp}, Ki=${settings.ki}, Kd=${settings.kd}, τd=${settings.tau_d}`,
     `Derivative on ${settings.derivative_on_measurement ? "measurement" : "error"}, anti-windup ${settings.anti_windup ? "partial integration" : "off"}`,
@@ -373,10 +374,11 @@ function runDetails(settings, data) {
   }
   const steps = data.length / ROW_SIZE - 1;
   return {
-    data, summary, referenceKey: JSON.stringify(reference),
+    data, summary, stepReturn: settings.return_to_zero, referenceKey: JSON.stringify(reference),
     scenarioKey: JSON.stringify([reference, plant, settings.disturbance]),
-    finalError: target - final, rmse: Math.sqrt(squaredError / steps),
-    overshoot: target === 0 ? null : Math.max(0, (peak / Math.abs(target) - 1) * 100),
+    antiWindup: settings.anti_windup,
+    finalError: (settings.return_to_zero ? 0 : target) - final, rmse: Math.sqrt(squaredError / steps),
+    overshoot: settings.return_to_zero || target === 0 ? null : Math.max(0, (peak / Math.abs(target) - 1) * 100),
     saturation: 100 * saturated / steps,
   };
 }
@@ -399,7 +401,9 @@ function updateComparison() {
     document.querySelector("#comparison-warning").hidden = !differentScenario;
     document.querySelector("#pinned-metrics").textContent =
       `Pinned RMSE ${pinnedRun.rmse.toFixed(3)} · Final error ${pinnedRun.finalError.toFixed(3)}` +
-      (differentScenario ? "" : ` · RMSE Δ (current − pinned) ${delta >= 0 ? "+" : ""}${delta.toFixed(3)}`);
+      (differentScenario ? "" : ` · RMSE Δ (current − pinned) ${delta >= 0 ? "+" : ""}${delta.toFixed(3)}`) +
+      (pinnedRun.antiWindup === currentRun.antiWindup ? ""
+        : ` · AW: ${pinnedRun.antiWindup ? "partial integration" : "off"} → ${currentRun.antiWindup ? "partial integration" : "off"}`);
   }
   return differentReference;
 }
@@ -424,6 +428,7 @@ function render() {
       if (!number.disabled) settings[key] = number.valueAsNumber;
     }
     settings.profile_enabled = referenceMode.value === "profile";
+    settings.return_to_zero = referenceMode.value === "return";
     settings.feedforward_enabled = feedforward.checked;
     settings.separate_ff_model = feedforward.checked && separateFf.checked;
     settings.output_slew_enabled = outputSlew.checked;
@@ -439,11 +444,11 @@ function render() {
     const limit = settings.output_limit;
     const disturbance = settings.disturbance;
     const responseSeries = [
-      { col: 1, cls: "series-reference" }, { col: 2, cls: "series-response" }
+      { col: 1, cls: "series-reference", step: settings.return_to_zero }, { col: 2, cls: "series-response" }
     ];
     if (settings.profile_enabled) responseSeries.unshift({ value: target, cls: "series-goal" });
     if (pinnedRun) responseSeries.push({ col: 2, cls: "series-pinned", data: pinnedRun.data });
-    if (differentReference) responseSeries.push({ col: 1, cls: "series-pinned-reference", data: pinnedRun.data });
+    if (differentReference) responseSeries.push({ col: 1, cls: "series-pinned-reference", step: pinnedRun.stepReturn, data: pinnedRun.data });
     draw(document.querySelector("#response-plot"), data, responseSeries, null, disturbance);
     const commandSeries = [{ col: 3, cls: "series-command", step: true }];
     if (settings.feedforward_enabled) commandSeries.unshift({ col: 6, cls: "series-feedforward", step: true });
@@ -466,6 +471,8 @@ function render() {
     document.querySelector("#final-error").textContent = currentRun.finalError.toFixed(3);
     document.querySelector("#tracking-rmse").textContent = currentRun.rmse.toFixed(3);
     document.querySelector("#overshoot").textContent = currentRun.overshoot === null ? "—" : `${currentRun.overshoot.toFixed(1)}%`;
+    document.querySelector("#overshoot").nextElementSibling.textContent = settings.return_to_zero
+      ? "Single target only" : "Peak beyond target";
     document.querySelector("#saturation").textContent = `${currentRun.saturation.toFixed(1)}%`;
     error.hidden = true;
   } catch (exception) {
@@ -489,6 +496,26 @@ try {
     }
   });
   clearRun.addEventListener("click", () => { pinnedRun = null; render(); });
+  windupDemo.addEventListener("click", () => {
+    // Replace the experiment with identical PI tunings and reference/plant
+    // settings; only anti-windup differs between the two runs.
+    pinnedRun = null;
+    defaults();
+    for (const [key, value] of Object.entries({ kp: 1, ki: 1, kd: 0, target: 2, output_limit: 1 })) {
+      const { number, slider } = controls.get(key);
+      number.value = slider.value = value;
+    }
+    referenceMode.value = "return";
+    antiWindup.value = "none";
+    sampleTime.value = 250;
+    render();
+    if (!pinRun.disabled && currentRun) {
+      pinnedRun = { ...currentRun, data: currentRun.data.slice() };
+      antiWindup.value = "partial";
+      render();
+    }
+  });
+  windupDemo.disabled = false;
   reset.addEventListener("click", () => { pinnedRun = null; defaults(); sampleTime.value = 0; render(); });
   for (const button of presetButtons) {
     button.addEventListener("click", () => {
