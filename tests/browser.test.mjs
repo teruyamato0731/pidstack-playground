@@ -129,9 +129,57 @@ test("browser loads the Wasm, updates charts, validates values, and resets", asy
     await page.setViewportSize({ width: 1280, height: 720 });
     await assertDesktopFits();
     if (screenshotDir) await page.screenshot({ path: path.join(screenshotDir, "windup-demo.png") });
+    const split = page.locator("#split-run");
+    assert.ok(await split.isVisible());
+    await split.click();
+    assert.equal(await split.getAttribute("aria-pressed"), "true");
+    const pinnedResponse = page.locator("#pinned-response-plot");
+    const pinnedCommand = page.locator("#pinned-command-plot");
+    assert.ok(await pinnedResponse.isVisible());
+    assert.ok(await pinnedCommand.isVisible());
+    assert.equal(await page.locator("#response-plot .series-pinned").count(), 0);
+    assert.equal(await page.locator("#command-plot .series-pinned").count(), 0);
+    for (const name of ["response", "command"]) {
+      const a = page.locator("#pinned-" + name + "-plot");
+      const b = page.locator("#" + name + "-plot");
+      assert.deepEqual(await a.locator('text[text-anchor="end"]').allTextContents(),
+        await b.locator('text[text-anchor="end"]').allTextContents());
+      const [left, right] = await Promise.all([a.boundingBox(), b.boundingBox()]);
+      assert.ok(left.x + left.width <= right.x && Math.abs(left.y - right.y) < 1);
+    }
+    await page.locator("#sample-time").press("End");
+    assert.ok(Math.abs(Number(await page.locator("#sample-output").textContent())) < 0.05);
+    assert.ok(Math.abs(Number(await page.locator("#sample-pinned-output").textContent())) > 0.2);
+    assert.notEqual(await pinnedResponse.locator(".point-response").getAttribute("cy"),
+      await page.locator("#response-plot .point-response").getAttribute("cy"));
+    await assertDesktopFits();
+    if (screenshotDir) await page.screenshot({ path: path.join(screenshotDir, "windup-split.png") });
+    await page.setViewportSize({ width: 390, height: 844 });
+    const left = await pinnedResponse.boundingBox();
+    const right = await page.locator("#response-plot").boundingBox();
+    assert.ok(left.y + left.height <= right.y, "paired charts stack on small screens");
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await page.setViewportSize({ width: 1280, height: 900 });
+    // The pinned run keeps its own output bounds, reference and disturbance.
+    await page.locator("#output_limit").fill("2");
+    await page.locator("#disturbance").fill("1");
+    await page.locator("#feedforward_enabled").check();
+    assert.equal(await pinnedCommand.locator(".series-feedforward").count(), 0);
+    assert.equal(await page.locator("#command-plot .series-feedforward").count(), 1);
+    assert.equal(await pinnedCommand.locator(".disturbance").count(), 0);
+    assert.equal(await page.locator("#command-plot .disturbance").count(), 1);
+    assert.deepEqual(await pinnedCommand.locator('text[text-anchor="end"]').allTextContents(),
+      await page.locator('#command-plot text[text-anchor="end"]').allTextContents());
+    assert.notEqual(await pinnedCommand.locator(".series-bound").first().getAttribute("y1"),
+      await page.locator("#command-plot .series-bound").first().getAttribute("y1"));
+    await split.click();
+    assert.equal(await split.getAttribute("aria-pressed"), "false");
+    assert.ok(!(await pinnedResponse.isVisible()));
+    assert.equal(await page.locator("#response-plot .series-pinned").count(), 1);
     await page.locator("#reset").click();
     assert.equal(await page.locator("#reference_mode").inputValue(), "step");
     assert.ok(!(await page.locator("#pinned-details").isVisible()));
+    assert.ok(!(await split.isVisible()));
     assert.equal(await page.locator("#tracking-rmse").textContent(), initialRmse);
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.locator("#pin-run").click();
@@ -410,6 +458,13 @@ test("browser loads the Wasm, updates charts, validates values, and resets", asy
 
     await page.setViewportSize({ width: 1280, height: 900 });
     await assertDesktopFits(true);
+    await split.click();
+    assert.ok(await pinnedResponse.isVisible());
+    assert.equal(await page.locator(".current-only:visible").count(), 3);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight + 1));
+    await split.click();
+    assert.ok(!(await pinnedResponse.isVisible()));
+    assert.equal(await page.locator(".current-only:visible").count(), 0);
     if (screenshotDir) {
       await page.locator("#theme").selectOption("dark");
       await page.evaluate(() => { window.scrollTo(0, 0); document.querySelector(".sidebar").scrollTop = 0; });
