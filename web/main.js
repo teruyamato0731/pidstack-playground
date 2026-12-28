@@ -50,8 +50,10 @@ const presets = { p: [2, 0, 0], pi: [2, 1, 0], pid: [2, 1, 0.1] };
 let currentData = null;
 let currentRun = null;
 let pinnedRun = null;
+let splitComparison = false;
 const pinRun = document.querySelector("#pin-run");
 const clearRun = document.querySelector("#clear-run");
+const splitRun = document.querySelector("#split-run");
 const windupDemo = document.querySelector("#windup-demo");
 const plots = new Map();
 function syncChartViews() {
@@ -220,7 +222,25 @@ function seriesValue(data, index, series) {
   return series.col === undefined ? series.value : data[index * ROW_SIZE + series.col];
 }
 
-function draw(svg, data, series, bounds, disturbance, height = 210) {
+function limitValues(bounds) {
+  return bounds === null ? [] : Array.isArray(bounds) ? bounds : [-bounds, bounds];
+}
+
+function domain(data, series, bounds) {
+  let lo = 0, hi = 0;
+  for (const value of limitValues(bounds)) {
+    lo = Math.min(lo, value);
+    hi = Math.max(hi, value);
+  }
+  for (let i = 0; i < data.length / ROW_SIZE; i++) for (const s of series) {
+    const value = seriesValue(data, i, s);
+    lo = Math.min(lo, value);
+    hi = Math.max(hi, value);
+  }
+  return [lo, hi];
+}
+
+function draw(svg, data, series, bounds, disturbance, height = 210, sharedDomain = null) {
   const width = Math.max(240, Math.round(svg.getBoundingClientRect().width));
   const narrow = width < 360;
   const left = narrow ? 43 : 50, right = 18;
@@ -230,14 +250,10 @@ function draw(svg, data, series, bounds, disturbance, height = 210) {
   const compact = height < 150;
   const top = compact ? 16 : 19, bottom = compact ? 23 : 29;
   const count = data.length / ROW_SIZE;
-  const values = [0];
-  for (let i = 0; i < count; i++) for (const s of series) values.push(seriesValue(data, i, s));
-  const limitValues = bounds === null ? [] : Array.isArray(bounds) ? bounds : [-bounds, bounds];
-  values.push(...limitValues);
-  let lo = Math.min(...values), hi = Math.max(...values);
+  let [lo, hi] = sharedDomain ?? domain(data, series, bounds);
   if (hi === lo) { lo -= 1; hi += 1; }
   const pad = (hi - lo) * 0.08;
-  const tick = tickSpacing(hi - lo + 2 * pad, compact ? 2 : 4);
+  const tick = tickSpacing(hi - lo + 2 * pad, sharedDomain ? 3 : compact ? 2 : 4);
   lo = Math.floor((lo - pad) / tick) * tick;
   hi = Math.ceil((hi + pad) / tick) * tick;
   const maxT = data[data.length - ROW_SIZE];
@@ -263,7 +279,7 @@ function draw(svg, data, series, bounds, disturbance, height = 210) {
     svg.append(line(px(5), top, px(5), height - bottom, "disturbance"),
       svgElement("text", { x: px(5) + 4, y: top - 3, class: "axis-label" }, "Disturbance"));
   }
-  for (const value of limitValues) svg.append(line(left, py(value), width - right, py(value), "series-bound"));
+  for (const value of limitValues(bounds)) svg.append(line(left, py(value), width - right, py(value), "series-bound"));
   for (const s of series) {
     const coords = [];
     for (let i = 0; i < count; i++) {
@@ -280,7 +296,7 @@ function draw(svg, data, series, bounds, disturbance, height = 210) {
   svg.append(cursor);
   const points = series.map(s => svgElement("circle", { r: 3.5, class: "cursor-point " + s.cls.replace("series-", "point-") }));
   svg.append(...points);
-  plots.set(svg, { width, left, right, px, py, cursor, points, series, maxT });
+  plots.set(svg, { data, width, left, right, px, py, cursor, points, series, maxT });
 }
 
 function updateRangeFill(slider) {
@@ -310,13 +326,13 @@ function inspectSample(index) {
     document.querySelector("#sample-pinned-command").textContent = pinnedRun.data[index * ROW_SIZE + 3].toFixed(3);
   }
   sampleTime.setAttribute("aria-valuetext", time.toFixed(2) + " seconds");
-  for (const { px, py, cursor, points, series } of plots.values()) {
+  for (const { data, px, py, cursor, points, series } of plots.values()) {
     const x = px(time);
     cursor.setAttribute("x1", x);
     cursor.setAttribute("x2", x);
     for (let i = 0; i < points.length; i++) {
       points[i].setAttribute("cx", x);
-      points[i].setAttribute("cy", py(seriesValue(currentData, index, series[i])));
+      points[i].setAttribute("cy", py(seriesValue(data, index, series[i])));
     }
   }
 }
@@ -374,7 +390,9 @@ function runDetails(settings, data) {
   }
   const steps = data.length / ROW_SIZE - 1;
   return {
-    data, summary, stepReturn: settings.return_to_zero, referenceKey: JSON.stringify(reference),
+    data, summary, target, limit, disturbance: settings.disturbance,
+    profile: settings.profile_enabled, feedforward: settings.feedforward_enabled,
+    stepReturn: settings.return_to_zero, referenceKey: JSON.stringify(reference),
     scenarioKey: JSON.stringify([reference, plant, settings.disturbance]),
     antiWindup: settings.anti_windup,
     finalError: (settings.return_to_zero ? 0 : target) - final, rmse: Math.sqrt(squaredError / steps),
@@ -386,13 +404,30 @@ function runDetails(settings, data) {
 function updateComparison() {
   const active = pinnedRun !== null;
   const differentReference = active && pinnedRun.referenceKey !== currentRun.referenceKey;
+  const split = active && splitComparison;
+  document.querySelector(".results").classList.toggle("split-comparison", split);
+  splitRun.hidden = !active;
+  splitRun.disabled = !active;
+  splitRun.setAttribute("aria-pressed", String(split));
+  for (const item of document.querySelectorAll(".pinned-run, .current-run .run-label, .current-only")) item.hidden = !split;
+  if (!split) {
+    plots.delete(document.querySelector("#pinned-response-plot"));
+    plots.delete(document.querySelector("#pinned-command-plot"));
+  }
   document.querySelector("#pinned-details").hidden = !active;
   document.querySelector("#comparison-help").hidden = active;
-  document.querySelector("#pinned-output-legend").hidden = !active;
-  document.querySelector("#pinned-reference-legend").hidden = !differentReference;
-  document.querySelector("#pinned-command-legend").hidden = !active;
+  document.querySelector("#pinned-output-legend").hidden = !active || split;
+  document.querySelector("#pinned-reference-legend").hidden = !differentReference || split;
+  document.querySelector("#pinned-command-legend").hidden = !active || split;
+  if (split) {
+    document.querySelector("#response-title").textContent = "Response";
+    document.querySelector("#goal-legend").hidden = !currentRun.profile && !pinnedRun.profile;
+    document.querySelector("#ff-legend").hidden = !currentRun.feedforward && !pinnedRun.feedforward;
+  }
   for (const item of document.querySelectorAll(".pinned-sample")) item.hidden = !active;
   pinRun.disabled = false;
+  pinRun.textContent = active ? "Re-pin" : "Pin current run";
+  pinRun.title = active ? "Replace the pinned run with the current run" : "Pin the current valid run";
   clearRun.disabled = !active;
   if (active) {
     document.querySelector("#pinned-settings").textContent = pinnedRun.summary;
@@ -408,6 +443,30 @@ function updateComparison() {
   return differentReference;
 }
 
+function responseSeries(run) {
+  const series = [{ col: 1, cls: "series-reference", step: run.stepReturn }, { col: 2, cls: "series-response" }];
+  if (run.profile) series.unshift({ value: run.target, cls: "series-goal" });
+  return series;
+}
+
+function commandSeries(run) {
+  const series = [{ col: 3, cls: "series-command", step: true }];
+  if (run.feedforward) series.unshift({ col: 6, cls: "series-feedforward", step: true });
+  return series;
+}
+
+function drawPair(name, makeSeries, getBounds) {
+  const current = makeSeries(currentRun), pinned = makeSeries(pinnedRun);
+  const currentBounds = getBounds(currentRun), pinnedBounds = getBounds(pinnedRun);
+  const a = domain(currentRun.data, current, currentBounds);
+  const b = domain(pinnedRun.data, pinned, pinnedBounds);
+  const shared = [Math.min(a[0], b[0]), Math.max(a[1], b[1])];
+  draw(document.querySelector("#pinned-" + name + "-plot"), pinnedRun.data, pinned,
+    pinnedBounds, pinnedRun.disturbance, 210, shared);
+  draw(document.querySelector("#" + name + "-plot"), currentRun.data, current,
+    currentBounds, currentRun.disturbance, 210, shared);
+}
+
 function render() {
   for (const { slider } of controls.values()) updateRangeFill(slider);
   updatePresets();
@@ -417,7 +476,7 @@ function render() {
   updateSlewControls();
   syncChartViews();
   if (!form.checkValidity()) {
-    pinRun.disabled = clearRun.disabled = true;
+    pinRun.disabled = clearRun.disabled = splitRun.disabled = true;
     error.textContent = "Enter values within the displayed ranges.";
     error.hidden = false;
     return;
@@ -440,20 +499,19 @@ function render() {
     currentRun = runDetails(settings, data);
     const differentReference = updateComparison();
     sampleTime.max = data.length / ROW_SIZE - 1;
-    const target = settings.target;
-    const limit = settings.output_limit;
     const disturbance = settings.disturbance;
-    const responseSeries = [
-      { col: 1, cls: "series-reference", step: settings.return_to_zero }, { col: 2, cls: "series-response" }
-    ];
-    if (settings.profile_enabled) responseSeries.unshift({ value: target, cls: "series-goal" });
-    if (pinnedRun) responseSeries.push({ col: 2, cls: "series-pinned", data: pinnedRun.data });
-    if (differentReference) responseSeries.push({ col: 1, cls: "series-pinned-reference", step: pinnedRun.stepReturn, data: pinnedRun.data });
-    draw(document.querySelector("#response-plot"), data, responseSeries, null, disturbance);
-    const commandSeries = [{ col: 3, cls: "series-command", step: true }];
-    if (settings.feedforward_enabled) commandSeries.unshift({ col: 6, cls: "series-feedforward", step: true });
-    if (pinnedRun) commandSeries.push({ col: 3, cls: "series-pinned", step: true, data: pinnedRun.data });
-    draw(document.querySelector("#command-plot"), data, commandSeries, limit, disturbance);
+    if (pinnedRun && splitComparison) {
+      drawPair("response", responseSeries, () => null);
+      drawPair("command", commandSeries, run => run.limit);
+    } else {
+      const response = responseSeries(currentRun);
+      if (pinnedRun) response.push({ col: 2, cls: "series-pinned", data: pinnedRun.data });
+      if (differentReference) response.push({ col: 1, cls: "series-pinned-reference", step: pinnedRun.stepReturn, data: pinnedRun.data });
+      draw(document.querySelector("#response-plot"), data, response, null, disturbance);
+      const command = commandSeries(currentRun);
+      if (pinnedRun) command.push({ col: 3, cls: "series-pinned", step: true, data: pinnedRun.data });
+      draw(document.querySelector("#command-plot"), data, command, currentRun.limit, disturbance);
+    }
     if (settings.output_slew_enabled) {
       draw(document.querySelector("#slew-plot"), data, [
         { rate: true, cls: "series-command", step: true }
@@ -476,7 +534,7 @@ function render() {
     document.querySelector("#saturation").textContent = `${currentRun.saturation.toFixed(1)}%`;
     error.hidden = true;
   } catch (exception) {
-    pinRun.disabled = clearRun.disabled = true;
+    pinRun.disabled = clearRun.disabled = splitRun.disabled = true;
     error.textContent = String(exception);
     error.hidden = false;
   } finally { settings.free(); }
@@ -495,11 +553,13 @@ try {
       render();
     }
   });
-  clearRun.addEventListener("click", () => { pinnedRun = null; render(); });
+  splitRun.addEventListener("click", () => { splitComparison = !splitComparison; render(); });
+  clearRun.addEventListener("click", () => { pinnedRun = null; splitComparison = false; render(); });
   windupDemo.addEventListener("click", () => {
     // Replace the experiment with identical PI tunings and reference/plant
     // settings; only anti-windup differs between the two runs.
     pinnedRun = null;
+    splitComparison = false;
     defaults();
     for (const [key, value] of Object.entries({ kp: 1, ki: 1, kd: 0, target: 2, output_limit: 1 })) {
       const { number, slider } = controls.get(key);
@@ -516,7 +576,7 @@ try {
     }
   });
   windupDemo.disabled = false;
-  reset.addEventListener("click", () => { pinnedRun = null; defaults(); sampleTime.value = 0; render(); });
+  reset.addEventListener("click", () => { pinnedRun = null; splitComparison = false; defaults(); sampleTime.value = 0; render(); });
   for (const button of presetButtons) {
     button.addEventListener("click", () => {
       for (const [i, key] of ["kp", "ki", "kd"].entries()) {
