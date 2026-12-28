@@ -38,17 +38,17 @@
           <div><p class="section-tag">CONTROL SETUP</p><h2>Parameters</h2></div>
           <div class="parameter-actions">
             <button type="button" id="parameters-toggle" aria-controls="settings" aria-expanded="true" hidden>Hide</button>
-            <button type="button" id="windup-demo" title="Load the same saturated PI experiment with and without anti-windup" disabled>Windup demo</button>
             <button type="button" id="reset" disabled>Reset all</button>
           </div>
         </div>
         <form id="settings">
           <fieldset id="pane-controller">
             <legend>Controller</legend>
-            <div class="preset-row" aria-label="Controller gain presets">
+            <div class="preset-row" aria-label="Controller and experiment presets">
               <button type="button" data-preset="p" aria-pressed="false" disabled>P</button>
               <button type="button" data-preset="pi" aria-pressed="false" disabled>PI</button>
               <button type="button" data-preset="pid" aria-pressed="false" disabled>PID</button>
+              <button type="button" id="windup-demo" title="Load the same saturated PI experiment with and without anti-windup" disabled>Windup demo</button>
             </div>
             <div id="gains"></div>
             <div class="select-row">
