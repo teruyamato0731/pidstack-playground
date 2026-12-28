@@ -79,8 +79,8 @@ button:disabled { opacity: .5; cursor: default; }
 button:not(:disabled):hover { border-color: var(--accent); }
 fieldset { border: 0; border-top: 1px solid var(--line); padding: .6rem 0 0; margin: .85rem 0 0; min-width: 0; }
 legend { font-size: .78rem; font-weight: 750; color: var(--text); padding: 0 .45rem 0 0; }
-.preset-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: .25rem; padding: .2rem; border: 1px solid var(--line); border-radius: .5rem; background: var(--subtle); margin-bottom: .8rem; }
-.preset-row button { border-color: transparent; background: transparent; }
+.preset-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; gap: .25rem; padding: .2rem; border: 1px solid var(--line); border-radius: .5rem; background: var(--subtle); margin-bottom: .8rem; }
+.preset-row button { border-color: transparent; background: transparent; padding-inline: .4rem; white-space: nowrap; }
 .preset-row button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); }
 .control { display: grid; grid-template-columns: minmax(0, 1fr) 4.8rem; column-gap: .6rem; align-items: center; margin-bottom: .38rem; }
 .control[hidden] { display: none; }
@@ -313,12 +313,12 @@ footer { color: var(--muted); font-size: .75rem; margin-top: 1.1rem; line-height
 /* Keep parameter groups in view; only the sidebar can scroll on a compact desktop. */
 @media (min-width: 801px) {
   .sidebar { padding: .75rem .85rem; }
-  .sidebar fieldset { padding: .32rem 0 0; margin: .5rem 0 0; }
+  .sidebar fieldset { padding: .25rem 0 0; margin: .4rem 0 0; }
   .sidebar legend { color: var(--accent); font-size: .9rem; }
   .sidebar .preset-row { padding: .15rem; margin-bottom: .3rem; }
   .sidebar .preset-row button { padding-block: .3rem; font-size: .875rem; }
   .sidebar .control { display: grid; grid-template-columns: minmax(0, 1.85fr) minmax(52px, .7fr) 3.85rem;
-    column-gap: .4rem; margin-bottom: .22rem; min-height: 26px; }
+    column-gap: .4rem; margin-bottom: .18rem; min-height: 26px; }
   .sidebar .control label { grid-column: 1; grid-row: 1; font-size: .875rem; line-height: 1.2; font-weight: 500; }
   .sidebar .control input[type="range"] { grid-column: 2; grid-row: 1; margin: 0; height: 24px; }
   .sidebar .control input[type="number"] { grid-column: 3; grid-row: 1; padding: .24rem .3rem; font-size: .875rem; }

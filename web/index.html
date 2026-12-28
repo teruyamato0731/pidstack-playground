@@ -44,10 +44,11 @@
         <form id="settings">
           <fieldset id="pane-controller">
             <legend>Controller</legend>
-            <div class="preset-row" aria-label="Controller gain presets">
+            <div class="preset-row" aria-label="Controller and experiment presets">
               <button type="button" data-preset="p" aria-pressed="false" disabled>P</button>
               <button type="button" data-preset="pi" aria-pressed="false" disabled>PI</button>
               <button type="button" data-preset="pid" aria-pressed="false" disabled>PID</button>
+              <button type="button" id="windup-demo" title="Load the same saturated PI experiment with and without anti-windup" disabled>Windup demo</button>
             </div>
             <div id="gains"></div>
             <div class="select-row">
@@ -62,6 +63,7 @@
             <label class="select-label plant-select" for="reference_mode">Reference</label>
             <select id="reference_mode" name="reference_mode">
               <option value="step">Step (direct)</option>
+              <option value="return">Step and return (5 s)</option>
               <option value="profile">Trapezoidal / triangular</option>
             </select>
             </div>

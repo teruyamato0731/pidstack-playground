@@ -111,6 +111,29 @@ test("browser loads the Wasm, updates charts, validates values, and resets", asy
     }
 
     await page.setViewportSize({ width: 1280, height: 900 });
+    await page.locator("#windup-demo").click();
+    assert.equal(await page.locator("#reference_mode").inputValue(), "return");
+    assert.equal(await page.locator("#anti_windup").inputValue(), "partial");
+    assert.equal(await page.locator("#sample-label").textContent(), "5.00 s");
+    assert.equal(await page.locator("#sample-reference").textContent(), "0.000");
+    assert.equal(await page.locator("#sample-pinned-command").textContent(), "1.000");
+    assert.ok(Number(await page.locator("#sample-command").textContent()) < 0);
+    assert.equal(await page.locator("#overshoot").textContent(), "—");
+    assert.ok(!(await page.locator("#comparison-warning").isVisible()));
+    assert.match(await page.locator("#pinned-metrics").textContent(), /AW: off → partial integration/);
+    await page.locator("#sample-time").press("End");
+    assert.ok(Math.abs(Number(await page.locator("#sample-output").textContent())) < 0.05);
+    assert.ok(Math.abs(Number(await page.locator("#sample-pinned-output").textContent())) > 0.2);
+    assert.equal(Number(await page.locator("#final-error").textContent()), -Number(await page.locator("#sample-output").textContent()));
+    await assertDesktopFits();
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await assertDesktopFits();
+    if (screenshotDir) await page.screenshot({ path: path.join(screenshotDir, "windup-demo.png") });
+    await page.locator("#reset").click();
+    assert.equal(await page.locator("#reference_mode").inputValue(), "step");
+    assert.ok(!(await page.locator("#pinned-details").isVisible()));
+    assert.equal(await page.locator("#tracking-rmse").textContent(), initialRmse);
+    await page.setViewportSize({ width: 1280, height: 900 });
     await page.locator("#pin-run").click();
     assert.ok(await page.locator("#pinned-details").isVisible());
     assert.equal(await page.locator("#response-plot .series-pinned").count(), 1);
