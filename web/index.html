@@ -44,10 +44,10 @@
         <form id="settings">
           <fieldset id="pane-controller">
             <legend>Controller</legend>
-            <div class="preset-row" aria-label="Controller and experiment presets">
-              <button type="button" data-preset="p" aria-pressed="false" disabled>P</button>
-              <button type="button" data-preset="pi" aria-pressed="false" disabled>PI</button>
-              <button type="button" data-preset="pid" aria-pressed="false" disabled>PID</button>
+            <div class="preset-row" aria-label="Gain and experiment presets">
+              <button type="button" data-preset="p" title="Set P gains without changing setpoint weights" aria-pressed="false" disabled>P</button>
+              <button type="button" data-preset="pi" title="Set PI gains without changing setpoint weights" aria-pressed="false" disabled>PI</button>
+              <button type="button" data-preset="pid" title="Set PID gains without changing setpoint weights" aria-pressed="false" disabled>PID</button>
               <button type="button" id="windup-demo" title="Load the same saturated PI experiment with and without anti-windup" disabled>Windup demo</button>
             </div>
             <div id="gains"></div>
@@ -55,7 +55,20 @@
             <label class="select-label" for="anti_windup">Anti-windup</label>
             <select id="anti_windup" name="anti_windup"><option value="partial">Partial integration</option><option value="none">None</option></select>
             </div>
-            <label class="check"><input type="checkbox" id="derivative_on_measurement" checked> Derivative on measurement</label>
+            <div class="weight-row" aria-label="Setpoint weighting">
+              <label for="pid_form" title="PID structure; gain values stay unchanged">Form</label>
+              <select id="pid_form" aria-label="PID form">
+                <option value="pid">PID</option>
+                <option value="pi-d" selected>PI-D</option>
+                <option value="i-pd">I-PD</option>
+                <option value="id-p">ID-P</option>
+                <option value="custom" disabled>Custom</option>
+              </select>
+              <label for="beta" title="Proportional setpoint weight: P = Kp(βr − y)">β</label>
+              <input type="number" id="beta" name="beta" aria-label="Proportional setpoint weight beta" min="0" max="1" step="any" value="1" required>
+              <label for="gamma" title="Derivative setpoint weight: D acts on γr − y">γ</label>
+              <input type="number" id="gamma" name="gamma" aria-label="Derivative setpoint weight gamma" min="0" max="1" step="any" value="0" required>
+            </div>
           </fieldset>
           <fieldset id="pane-reference">
             <legend>Reference</legend>

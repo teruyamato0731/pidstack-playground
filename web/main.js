@@ -98,7 +98,20 @@ for (const [key, title, min, max, step, group] of fields) {
   controls.set(key, { number, slider, container });
 }
 const antiWindup = document.querySelector("#anti_windup");
-const derivative = document.querySelector("#derivative_on_measurement");
+const pidForm = document.querySelector("#pid_form");
+const beta = document.querySelector("#beta");
+const gamma = document.querySelector("#gamma");
+const pidForms = { pid: [1, 1], "pi-d": [1, 0], "i-pd": [0, 0], "id-p": [0, 1] };
+function pidFormKey(b, g) {
+  return Object.keys(pidForms).find(key => pidForms[key][0] === b && pidForms[key][1] === g) ?? "custom";
+}
+function pidFormLabel(b, g) {
+  const key = pidFormKey(b, g);
+  return key === "custom" ? "Custom 2-DOF" : key.toUpperCase();
+}
+pidForm.addEventListener("input", () => {
+  if (pidForms[pidForm.value]) [beta.value, gamma.value] = pidForms[pidForm.value];
+});
 const feedforward = document.querySelector("#feedforward_enabled");
 const outputSlew = document.querySelector("#output_slew_enabled");
 const separateFf = document.querySelector("#separate_ff_model");
@@ -174,7 +187,9 @@ function defaults() {
   try {
     for (const [key, { number, slider }] of controls) number.value = slider.value = settings[key];
     antiWindup.value = settings.anti_windup ? "partial" : "none";
-    derivative.checked = settings.derivative_on_measurement;
+    beta.value = settings.beta;
+    gamma.value = settings.gamma;
+    pidForm.value = pidFormKey(settings.beta, settings.gamma);
     feedforward.checked = settings.feedforward_enabled;
     separateFf.checked = settings.separate_ff_model;
     outputSlew.checked = settings.output_slew_enabled;
@@ -378,7 +393,7 @@ function runDetails(settings, data) {
     : settings.return_to_zero ? `step and return, goal=${target} → 0 at 5 s` : `step, goal=${target}`;
   const summary = [
     `Kp=${settings.kp}, Ki=${settings.ki}, Kd=${settings.kd}, τd=${settings.tau_d}`,
-    `Derivative on ${settings.derivative_on_measurement ? "measurement" : "error"}, anti-windup ${settings.anti_windup ? "partial integration" : "off"}`,
+    `${pidFormLabel(settings.beta, settings.gamma)} (β=${settings.beta}, γ=${settings.gamma}), anti-windup ${settings.anti_windup ? "partial integration" : "off"}`,
     `FF ${nominal}`,
     `Output ±${limit}, slew ${settings.output_slew_enabled ? `+${settings.rise_rate} / −${settings.fall_rate}` : "off"}`,
     plantText, referenceText, `Disturbance=${settings.disturbance}`,
@@ -399,6 +414,8 @@ function runDetails(settings, data) {
     stepReturn: settings.return_to_zero, referenceKey: JSON.stringify(reference),
     scenarioKey: JSON.stringify([reference, plant, settings.disturbance]),
     antiWindup: settings.anti_windup,
+    pidForm: pidFormLabel(settings.beta, settings.gamma),
+    beta: settings.beta, gamma: settings.gamma,
     finalError: (settings.return_to_zero ? 0 : target) - final, rmse: Math.sqrt(squaredError / steps),
     overshoot: settings.return_to_zero || target === 0 ? null : Math.max(0, (peak / Math.abs(target) - 1) * 100),
     saturation: 100 * saturated / steps,
@@ -414,6 +431,10 @@ function updateComparison() {
   splitRun.disabled = !active;
   splitRun.setAttribute("aria-pressed", String(split));
   for (const item of document.querySelectorAll(".pinned-run, .current-run .run-label, .current-only")) item.hidden = !split;
+  if (split) {
+    for (const label of document.querySelectorAll(".pinned-run .run-label")) label.textContent = `Pinned · ${pinnedRun.pidForm}`;
+    for (const label of document.querySelectorAll(".current-run .run-label")) label.textContent = `Current · ${currentRun.pidForm}`;
+  }
   if (!split) {
     plots.delete(document.querySelector("#pinned-response-plot"));
     plots.delete(document.querySelector("#pinned-command-plot"));
@@ -441,6 +462,8 @@ function updateComparison() {
     document.querySelector("#pinned-metrics").textContent =
       `Pinned RMSE ${pinnedRun.rmse.toFixed(3)} · Final error ${pinnedRun.finalError.toFixed(3)}` +
       (differentScenario ? "" : ` · RMSE Δ (current − pinned) ${delta >= 0 ? "+" : ""}${delta.toFixed(3)}`) +
+      (pinnedRun.beta === currentRun.beta && pinnedRun.gamma === currentRun.gamma ? ""
+        : ` · Form: ${pinnedRun.pidForm} → ${currentRun.pidForm}`) +
       (pinnedRun.antiWindup === currentRun.antiWindup ? ""
         : ` · AW: ${pinnedRun.antiWindup ? "partial integration" : "off"} → ${currentRun.antiWindup ? "partial integration" : "off"}`);
   }
@@ -483,6 +506,7 @@ function render() {
   updateSlewControls();
   syncChartViews();
   for (const element of document.querySelectorAll(".terms-legend, .term-sample")) element.hidden = !showTerms.checked;
+  pidForm.value = pidFormKey(beta.valueAsNumber, gamma.valueAsNumber);
   if (!form.checkValidity()) {
     pinRun.disabled = clearRun.disabled = splitRun.disabled = true;
     error.textContent = "Enter values within the displayed ranges.";
@@ -501,7 +525,8 @@ function render() {
     settings.output_slew_enabled = outputSlew.checked;
     settings.plant_model = plantModel.value === "second-order" ? PlantModel.SecondOrder : PlantModel.FirstOrder;
     settings.anti_windup = antiWindup.value === "partial";
-    settings.derivative_on_measurement = derivative.checked;
+    settings.beta = beta.valueAsNumber;
+    settings.gamma = gamma.valueAsNumber;
     const data = simulate(settings);
     currentData = data;
     currentRun = runDetails(settings, data);

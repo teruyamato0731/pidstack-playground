@@ -209,3 +209,30 @@ test("step and return illustrates integral windup through the actual Wasm bridge
     settings.free();
   }
 });
+
+
+test("two-degree-of-freedom forms expose actual weighted P, I and D through Wasm", () => {
+  const settings = new Settings();
+  try {
+    assert.equal(settings.beta, 1);
+    assert.equal(settings.gamma, 0);
+    settings.output_limit = 20;
+    settings.anti_windup = false;
+    for (const [beta, gamma] of [[1, 1], [1, 0], [0, 0], [0, 1], [0.4, 0.6]]) {
+      settings.beta = beta;
+      settings.gamma = gamma;
+      const data = simulate(settings);
+      assert.ok(data.every(Number.isFinite));
+      assert.ok(Math.abs(data[7] - settings.kp * beta * settings.target) < 1e-12);
+      assert.ok(Math.abs(data[8] - settings.ki * settings.target * 0.02) < 1e-12);
+      assert.ok(Math.abs(data[9] - settings.kd * gamma * settings.target / (settings.tau_d + 0.02)) < 1e-12);
+    }
+    settings.beta = -0.1;
+    assert.throws(() => simulate(settings));
+    settings.beta = 1;
+    settings.gamma = NaN;
+    assert.throws(() => simulate(settings));
+  } finally {
+    settings.free();
+  }
+});
