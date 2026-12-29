@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import init, { PlantModel, Settings, simulate } from "../dist/pkg/pidstack_playground.js";
 
-const ROW_SIZE = 7;
+const ROW_SIZE = 13;
 
 await init({ module_or_path: await readFile(new URL("../dist/pkg/pidstack_playground_bg.wasm", import.meta.url)) });
 
@@ -194,6 +194,14 @@ test("step and return illustrates integral windup through the actual Wasm bridge
       assert.equal(data[249 * ROW_SIZE + 3], 1);
     }
     assert.equal(without[250 * ROW_SIZE + 3], 1);
+    assert.ok(without[250 * ROW_SIZE + 8] > withAw[250 * ROW_SIZE + 8] + 1);
+    for (const data of [without, withAw]) {
+      for (let offset = 0; offset < data.length; offset += ROW_SIZE) {
+        const row = data.subarray(offset, offset + ROW_SIZE);
+        assert.ok(Math.abs(row[6] + row[7] + row[8] + row[9] - row[10]) < 1e-12);
+        assert.equal(row[3], Math.max(row[11], Math.min(row[12], row[10])));
+      }
+    }
     assert.ok(withAw[250 * ROW_SIZE + 3] < 0);
     assert.ok(Math.abs(without[500 * ROW_SIZE + 2]) > 0.2);
     assert.ok(Math.abs(withAw[500 * ROW_SIZE + 2]) < 0.05);

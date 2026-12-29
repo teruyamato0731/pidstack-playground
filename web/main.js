@@ -1,6 +1,6 @@
 import init, { PlantModel, Settings, simulate } from "./pkg/pidstack_playground.js";
 
-const ROW_SIZE = 7;
+const ROW_SIZE = 13;
 const fields = [
   ["kp", "Proportional gain (Kp)", 0, 20, 0.1, "gains"],
   ["ki", "Integral gain (Ki)", 0, 20, 0.1, "gains"],
@@ -54,6 +54,7 @@ let splitComparison = false;
 const pinRun = document.querySelector("#pin-run");
 const clearRun = document.querySelector("#clear-run");
 const splitRun = document.querySelector("#split-run");
+const showTerms = document.querySelector("#show-terms");
 const windupDemo = document.querySelector("#windup-demo");
 const plots = new Map();
 function syncChartViews() {
@@ -311,7 +312,7 @@ function inspectSample(index) {
   index = Math.max(0, Math.min(count - 1, index));
   sampleTime.value = index;
   updateRangeFill(sampleTime);
-  const [time, reference, output, command, velocity, acceleration, ff] =
+  const [time, reference, output, command, velocity, acceleration, ff, p, iTerm, d, unclamped] =
     currentData.subarray(index * ROW_SIZE, (index + 1) * ROW_SIZE);
   document.querySelector("#sample-label").textContent = time.toFixed(2) + " s";
   document.querySelector("#sample-reference").textContent = reference.toFixed(3);
@@ -320,6 +321,9 @@ function inspectSample(index) {
   document.querySelector("#sample-velocity").textContent = velocity.toFixed(3);
   document.querySelector("#sample-acceleration").textContent = acceleration.toFixed(3);
   document.querySelector("#sample-ff").textContent = ff.toFixed(3);
+  for (const [name, value] of [["p", p], ["i", iTerm], ["d", d], ["unclamped", unclamped]]) {
+    document.querySelector("#sample-" + name).textContent = value.toFixed(3);
+  }
   document.querySelector("#sample-slew").textContent = commandRate(currentData, index).toFixed(3);
   if (pinnedRun) {
     document.querySelector("#sample-pinned-output").textContent = pinnedRun.data[index * ROW_SIZE + 2].toFixed(3);
@@ -451,6 +455,9 @@ function responseSeries(run) {
 
 function commandSeries(run) {
   const series = [{ col: 3, cls: "series-command", step: true }];
+  if (showTerms.checked) {
+    series.unshift(...[[7, "proportional"], [8, "integral"], [9, "derivative"], [10, "unclamped"]].map(([col, name]) => ({ col, cls: "series-" + name, step: true })));
+  }
   if (run.feedforward) series.unshift({ col: 6, cls: "series-feedforward", step: true });
   return series;
 }
@@ -475,6 +482,7 @@ function render() {
   updateFeedforwardControls();
   updateSlewControls();
   syncChartViews();
+  for (const element of document.querySelectorAll(".terms-legend, .term-sample")) element.hidden = !showTerms.checked;
   if (!form.checkValidity()) {
     pinRun.disabled = clearRun.disabled = splitRun.disabled = true;
     error.textContent = "Enter values within the displayed ranges.";
@@ -546,6 +554,7 @@ try {
   defaults();
   render();
   form.addEventListener("input", render);
+  showTerms.addEventListener("change", render);
   window.addEventListener("resize", render);
   pinRun.addEventListener("click", () => {
     if (currentRun && !pinRun.disabled) {

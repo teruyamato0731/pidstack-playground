@@ -22,9 +22,9 @@ checksum = "b6d2cec3eae94f9f509c767b45932f1ada8350c4bdb85af2fcab4a3c14807981"
 
 [[package]]
 name = "pidstack"
-version = "0.1.0"
+version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d6719910066267b61af199d7630328c54c2b3d57c51312761e4b8f3521f069cf"
+checksum = "88d1c64682f7fe7ea43dab6d29e98f44a40fef64d714e77c7a03bbc992ccb0ba"
 dependencies = [
  "libm",
 ]

@@ -2,18 +2,17 @@
 //! This simulation is educational and is not a physical actuator interface.
 
 use pidstack::{
-    AntiWindup, Controller, ControllerBuilder, ControllerConfig, DirectReference, Feedforward,
-    OutputSlew, PidConfig, ProfileReference, Range, RateLimiterConfig, ReferenceGenerator,
-    TrapezoidalProfiler, TrapezoidalProfilerConfig,
+    AntiWindup, ControlTerms, Controller, ControllerBuilder, ControllerConfig, DirectReference,
+    Feedforward, OutputSlew, PidConfig, ProfileReference, Range, RateLimiterConfig,
+    ReferenceGenerator, TrapezoidalProfiler, TrapezoidalProfilerConfig,
 };
-use std::cell::Cell;
 use wasm_bindgen::prelude::*;
 
 const DT: f64 = 0.02;
 const STEPS: usize = 500;
 const DISTURBANCE_STEP: usize = 250;
 const RETURN_STEP: usize = STEPS / 2;
-const ROW_SIZE: usize = 7;
+const ROW_SIZE: usize = 13;
 
 /// Supported educational plant models.
 #[wasm_bindgen]
@@ -202,7 +201,8 @@ fn model_feedforward(settings: Settings, reference: ProfileReference<f64>) -> f6
 }
 
 /// Rows [time, applied reference position, measured response, held command,
-/// reference velocity, reference acceleration, raw feedforward contribution].
+/// reference velocity, reference acceleration, raw feedforward contribution,
+/// proportional, integral, derivative, unclamped output, effective lower and upper bounds].
 /// At each interval start the Controller advances its reference by DT, then
 /// applies that sample for the following held-command interval. The final row
 /// repeats the last applied reference and command without another update.
@@ -232,9 +232,6 @@ pub fn simulate_response(settings: Settings) -> Result<Vec<f64>, &'static str> {
         AntiWindup::None
     };
     let builder = Controller::builder(config).anti_windup(anti_windup);
-    // Record the actual value evaluated by the Controller, not a second
-    // independently evaluated feedforward command.
-    let last_ff = Cell::new(0.0);
     let nominal = settings.nominal_model();
     if settings.profile_enabled {
         let profiler = TrapezoidalProfiler::new(TrapezoidalProfilerConfig {
@@ -245,14 +242,11 @@ pub fn simulate_response(settings: Settings) -> Result<Vec<f64>, &'static str> {
         let builder = builder.profiler(profiler);
         let sample = |p: &TrapezoidalProfiler<f64>, _target| p.reference();
         if settings.feedforward_enabled {
-            let builder = builder.feedforward(|r: ProfileReference<f64>, _dt| {
-                let ff = model_feedforward(nominal, r);
-                last_ff.set(ff);
-                ff
-            });
-            simulate_controller(settings, builder, sample, &last_ff)
+            let builder =
+                builder.feedforward(|r: ProfileReference<f64>, _dt| model_feedforward(nominal, r));
+            simulate_controller(settings, builder, sample)
         } else {
-            simulate_controller(settings, builder, sample, &last_ff)
+            simulate_controller(settings, builder, sample)
         }
     } else {
         // A direct step has no finite velocity/acceleration at the jump.
@@ -263,14 +257,10 @@ pub fn simulate_response(settings: Settings) -> Result<Vec<f64>, &'static str> {
             acceleration: 0.0,
         };
         if settings.feedforward_enabled {
-            let builder = builder.feedforward(|target: f64, _dt| {
-                let ff = target / nominal.plant_gain;
-                last_ff.set(ff);
-                ff
-            });
-            simulate_controller(settings, builder, sample, &last_ff)
+            let builder = builder.feedforward(|target: f64, _dt| target / nominal.plant_gain);
+            simulate_controller(settings, builder, sample)
         } else {
-            simulate_controller(settings, builder, sample, &last_ff)
+            simulate_controller(settings, builder, sample)
         }
     }
 }
@@ -279,7 +269,6 @@ fn simulate_controller<P, F>(
     settings: Settings,
     builder: ControllerBuilder<f64, P, F>,
     sample: impl Fn(&P, f64) -> ProfileReference<f64>,
-    last_ff: &Cell<f64>,
 ) -> Result<Vec<f64>, &'static str>
 where
     P: ReferenceGenerator<f64>,
@@ -292,9 +281,9 @@ where
                 fall_rate: settings.fall_rate,
             })
             .map_err(|_| "Invalid output slew limit")?;
-        simulate_with_builder(settings, builder, sample, last_ff)
+        simulate_with_builder(settings, builder, sample)
     } else {
-        simulate_with_builder(settings, builder, sample, last_ff)
+        simulate_with_builder(settings, builder, sample)
     }
 }
 
@@ -302,7 +291,6 @@ fn simulate_with_builder<P, F, S>(
     settings: Settings,
     builder: ControllerBuilder<f64, P, F, S>,
     sample: impl Fn(&P, f64) -> ProfileReference<f64>,
-    last_ff: &Cell<f64>,
 ) -> Result<Vec<f64>, &'static str>
 where
     P: ReferenceGenerator<f64>,
@@ -319,18 +307,14 @@ where
             // Preserve the PID state. Resetting here would hide windup.
             controller.set_target(target);
         }
-        let command = controller.update(y, DT);
-        (
-            sample(controller.profiler(), target),
-            command,
-            last_ff.get(),
-        )
+        let terms = controller.update_with_terms(y, DT);
+        (sample(controller.profiler(), target), terms)
     })
 }
 
 fn simulate_plant(
     settings: Settings,
-    mut update: impl FnMut(usize, f64) -> (ProfileReference<f64>, f64, f64),
+    mut update: impl FnMut(usize, f64) -> (ProfileReference<f64>, ControlTerms<f64>),
 ) -> Result<Vec<f64>, &'static str> {
     // Exact zero-order-hold transitions for both plants.
     let alpha = -(-DT / settings.plant_tau).exp_m1();
@@ -338,21 +322,30 @@ fn simulate_plant(
     let mut y = 0.0;
     let mut velocity = 0.0;
     let mut samples = Vec::with_capacity((STEPS + 1) * ROW_SIZE);
-    let mut command = 0.0;
-    let mut ff = 0.0;
-    let mut reference = ProfileReference::default();
+    let mut held = [0.0; ROW_SIZE];
     for step in 0..STEPS {
         let t = step as f64 * DT;
-        (reference, command, ff) = update(step, y);
-        samples.extend_from_slice(&[
+        let (reference, terms) = update(step, y);
+        let command = terms.output;
+        held = [
             t,
             reference.position,
             y,
             command,
             reference.velocity,
             reference.acceleration,
-            ff,
-        ]);
+            terms.feedforward.unwrap_or(0.0),
+            terms.proportional,
+            terms.integral,
+            terms.derivative,
+            terms.unclamped_output,
+            terms.effective_bounds.lower(),
+            terms.effective_bounds.upper(),
+        ];
+        if !held.iter().all(|value| value.is_finite()) {
+            return Err("The simulation exceeded the representable range.");
+        }
+        samples.extend_from_slice(&held);
         let disturbance = if step >= DISTURBANCE_STEP {
             settings.disturbance
         } else {
@@ -365,19 +358,13 @@ fn simulate_plant(
                 (y, velocity) = second.advance(y, velocity, input);
             }
         }
-        if !y.is_finite() || !velocity.is_finite() || !command.is_finite() || !ff.is_finite() {
+        if !y.is_finite() || !velocity.is_finite() {
             return Err("The simulation exceeded the representable range.");
         }
     }
-    samples.extend_from_slice(&[
-        STEPS as f64 * DT,
-        reference.position,
-        y,
-        command,
-        reference.velocity,
-        reference.acceleration,
-        ff,
-    ]);
+    held[0] = STEPS as f64 * DT;
+    held[2] = y;
+    samples.extend_from_slice(&held);
     Ok(samples)
 }
 
@@ -390,6 +377,37 @@ pub fn simulate(settings: &Settings) -> Result<Vec<f64>, JsValue> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn actual_terms_explain_windup_and_limits_without_an_extra_update() {
+        let settings = Settings {
+            kp: 1.0,
+            ki: 1.0,
+            kd: 0.0,
+            target: 2.0,
+            output_limit: 1.0,
+            return_to_zero: true,
+            anti_windup: false,
+            ..Settings::default()
+        };
+        let without = simulate_response(settings).unwrap();
+        let with = simulate_response(Settings {
+            anti_windup: true,
+            ..settings
+        })
+        .unwrap();
+        assert!(without[RETURN_STEP * ROW_SIZE + 8] > with[RETURN_STEP * ROW_SIZE + 8] + 1.0);
+        for data in [without, with] {
+            for row in data.chunks_exact(ROW_SIZE) {
+                assert!((row[7] + row[8] + row[9] + row[6] - row[10]).abs() < 1e-12);
+                assert_eq!(row[3], row[10].clamp(row[11], row[12]));
+            }
+            assert_eq!(
+                &data[(STEPS - 1) * ROW_SIZE + 3..STEPS * ROW_SIZE],
+                &data[STEPS * ROW_SIZE + 3..]
+            );
+        }
+    }
 
     #[test]
     fn zero_gains_keep_plant_at_zero() {
@@ -406,7 +424,7 @@ mod tests {
             assert_eq!(row[1], 1.0);
             assert_eq!(row[2], 0.0);
             assert_eq!(row[3], 0.0);
-            assert_eq!(&row[4..], &[0.0, 0.0, 0.0]);
+            assert_eq!(&row[4..11], &[0.0; 7]);
         }
     }
 
@@ -643,7 +661,7 @@ mod tests {
         let data = simulate_response(settings).unwrap();
         for row in data.chunks_exact(ROW_SIZE) {
             assert_eq!(row[3], -1.5);
-            assert_eq!(&row[4..], &[0.0, 0.0, -1.5]);
+            assert_eq!(&row[4..7], &[0.0, 0.0, -1.5]);
         }
     }
 

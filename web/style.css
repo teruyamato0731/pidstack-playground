@@ -422,3 +422,26 @@ footer { color: var(--muted); font-size: .75rem; margin-top: 1.1rem; line-height
   .results.all-charts .comparison-actions { gap: .25rem; }
   .results.all-charts .comparison-actions button { padding-inline: .45rem; }
 }
+
+/* Actual controller terms use different hues and dash patterns. */
+.terms-toggle { display: inline-flex; align-items: center; gap: .25rem; font-size: .74rem; color: var(--muted); }
+.terms-toggle input { accent-color: var(--accent); margin: 0; }
+.proportional, .series-proportional, .point-proportional { color: var(--reference); stroke: var(--reference); }
+.integral, .series-integral, .point-integral { color: var(--response); stroke: var(--response); }
+.derivative, .series-derivative, .point-derivative { color: var(--pinned); stroke: var(--pinned); }
+.unclamped, .series-unclamped, .point-unclamped { color: var(--bound); stroke: var(--bound); }
+.series-proportional, .series-integral, .series-derivative, .series-unclamped { fill: none; stroke-width: 1.55; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.series-proportional { stroke-dasharray: 6 3; }
+.series-derivative { stroke-dasharray: 2 3; }
+.series-unclamped { stroke-dasharray: 9 3 2 3; }
+.key.proportional::before, .key.derivative::before, .key.unclamped::before { background: none; border-top: 2px dashed currentColor; }
+.sample-values .proportional { color: var(--reference); }
+.sample-values .integral { color: var(--response); }
+.sample-values .derivative { color: var(--pinned); }
+@media (min-width: 1024px) and (min-height: 700px) {
+  .split-comparison .terms-toggle { font-size: inherit; }
+  .split-comparison .legend { gap: .2rem .45rem; }
+}
+
+.control-title { display: flex; align-items: center; gap: .65rem; }
+.terms-toggle { white-space: nowrap; }

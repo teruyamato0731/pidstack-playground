@@ -8,7 +8,7 @@ Crate / declared license / crate SHA-256:
 bumpalo-3.20.4 | MIT OR Apache-2.0 | 87a0cf66fd1eb2fb7b822cb78370d82303750809bc6ba855f3f58e517d3238db
 cfg-if-1.0.5 | MIT OR Apache-2.0 | 4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600
 libm-0.2.16 | MIT | b6d2cec3eae94f9f509c767b45932f1ada8350c4bdb85af2fcab4a3c14807981
-pidstack-0.1.0 | MIT | d6719910066267b61af199d7630328c54c2b3d57c51312761e4b8f3521f069cf
+pidstack-0.2.0 | MIT | 88d1c64682f7fe7ea43dab6d29e98f44a40fef64d714e77c7a03bbc992ccb0ba
 proc-macro2-1.0.107 | MIT OR Apache-2.0 | 985e7ec9bb745e6ce6535b544d84d6cd6f7ad8bd711c398938ae983b91a766d9
 quote-1.0.47 | MIT OR Apache-2.0 | 1fbf4db142a473a8d80c26bbf18454ed458bf8d26c8219c331daecfdbd079001
 rustversion-1.0.23 | MIT OR Apache-2.0 | cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f
@@ -548,7 +548,7 @@ have been licensed under extremely permissive terms.
 Copyright notices are retained in src/* files where relevant.
 ------------------------------------------------------------------------
 
-Source: pidstack-0.1.0/LICENSE
+Source: pidstack-0.2.0/LICENSE
 ------------------------------------------------------------------------
 MIT License
 
