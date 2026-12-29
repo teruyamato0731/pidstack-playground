@@ -11,5 +11,5 @@ description = "Browser-based PID control simulator powered by pidstack"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-pidstack = "=0.1.0"
+pidstack = "=0.2.0"
 wasm-bindgen = "=0.2.131"

@@ -7,7 +7,7 @@
 <p align="center">
   <a href="https://github.com/teruyamato0731/pidstack-playground/actions/workflows/ci.yml"><img src="https://github.com/teruyamato0731/pidstack-playground/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-67ac09.svg" alt="MIT"></a>
-  <a href="https://crates.io/crates/pidstack/0.1.0"><img src="https://img.shields.io/badge/pidstack-0.1.0-orange" alt="pidstack 0.1.0"></a>
+  <a href="https://crates.io/crates/pidstack/0.2.0"><img src="https://img.shields.io/badge/pidstack-0.2.0-orange" alt="pidstack 0.2.0"></a>
 </p>
 
 ## Features
@@ -18,9 +18,12 @@
 - Direct goal steps, step-and-return experiments or the real pidstack trapezoidal/triangular motion profiler, with velocity and acceleration limits and separate reference motion plots.
 - Optional nominal-model feedforward using the actual pidstack Controller, including reference velocity and acceleration in profiled mode, with optional independent nominal parameters to explore model error.
 - Immediate step-response and command plots with tracking RMSE, final error, overshoot and saturation metrics, synchronized sample inspection, and P/PI/PID gain presets.
+- Inspect the actual P/I/D/FF contributions, unclamped command and applied command.
 - Pin a run to overlay or compare its response and command side by side, inspect paired samples, and compare tracking RMSE.
 - Responsive control workspace with system, light and dark themes.
 - Static HTML, CSS and JavaScript; no frontend framework or backend service.
+
+The **Contributions** checkbox on the control plot reveals the actual P, I, D and raw feedforward terms returned by pidstack’s `update_with_terms`, together with the unclamped and applied commands. The I term is the value after anti-windup. The split comparison uses the same vertical scale for both runs; in the overlay view only the pinned applied command is shown. The existing plot and inspector share the same sample cursor.
 
 The plants have adjustable positive static gain G (default 1):
 

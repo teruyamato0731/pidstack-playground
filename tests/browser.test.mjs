@@ -154,6 +154,18 @@ test("browser loads the Wasm, updates charts, validates values, and resets", asy
       await page.locator("#response-plot .point-response").getAttribute("cy"));
     await assertDesktopFits();
     if (screenshotDir) await page.screenshot({ path: path.join(screenshotDir, "windup-split.png") });
+    await page.locator("#show-terms").check();
+    for (const chart of [pinnedCommand, page.locator("#command-plot")]) {
+      for (const term of ["proportional", "integral", "derivative", "unclamped"]) {
+        assert.equal(await chart.locator(".series-" + term).count(), 1);
+      }
+    }
+    assert.ok(await page.locator("#sample-i").isVisible());
+    assert.notEqual(await pinnedCommand.locator(".series-integral").getAttribute("d"),
+      await page.locator("#command-plot .series-integral").getAttribute("d"));
+    await assertDesktopFits();
+    if (screenshotDir) await page.screenshot({ path: path.join(screenshotDir, "windup-contributions.png") });
+    await page.locator("#show-terms").uncheck();
     await page.setViewportSize({ width: 390, height: 844 });
     const left = await pinnedResponse.boundingBox();
     const right = await page.locator("#response-plot").boundingBox();
