@@ -442,3 +442,6 @@ footer { color: var(--muted); font-size: .75rem; margin-top: 1.1rem; line-height
   .split-comparison .terms-toggle { font-size: inherit; }
   .split-comparison .legend { gap: .2rem .45rem; }
 }
+
+.control-title { display: flex; align-items: center; gap: .65rem; }
+.terms-toggle { white-space: nowrap; }
