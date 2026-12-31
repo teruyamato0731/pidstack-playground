@@ -368,6 +368,7 @@ footer { color: var(--muted); font-size: .75rem; margin-top: 1.1rem; line-height
   .results.all-charts .metric { padding-block: .18rem !important; }
   .all-charts .chart-stage .plot-heading { display: grid; gap: .1rem; }
   .all-charts .chart-stage .legend { flex-wrap: wrap; }
+  .all-charts .motion-plots .plot-heading, .all-charts #slew-plot-panel .plot-heading { display: flex; }
 }
 
 @media (min-width: 801px) {
@@ -445,3 +446,40 @@ footer { color: var(--muted); font-size: .75rem; margin-top: 1.1rem; line-height
 
 .control-title { display: flex; align-items: center; gap: .65rem; }
 .terms-toggle { white-space: nowrap; }
+
+/* Keep two-degree-of-freedom weights compact and visible beside the form selector. */
+.weight-row { display: grid; grid-template-columns: auto minmax(65px, 1fr) auto 3.4rem auto 3.4rem; gap: .35rem; align-items: center; margin: .3rem 0 0; }
+.weight-row label { font-size: .875rem; font-weight: 500; }
+.weight-row input[type="number"] { border: 1px solid var(--line); background: var(--subtle); border-radius: .32rem; padding: .24rem .25rem; width: 100%; min-width: 0; text-align: right; font-size: .875rem; font-variant-numeric: tabular-nums; }
+.weight-row select { min-width: 0; margin: 0; padding: .24rem .25rem; font-size: .875rem; }
+@media (min-width: 1024px) and (min-height: 700px) and (max-height: 820px) {
+  .weight-row { margin-top: .15rem; }
+  .weight-row input[type="number"], .weight-row select { padding-block: .16rem; }
+  .weight-row label { font-size: .84375rem; }
+}
+
+/* A comparison uses the full workspace for both pairs of charts. */
+@media (min-width: 1024px) and (min-height: 700px) {
+  main:has(.results.split-comparison) .intro:has(.runtime[hidden]) { display: none; }
+  .split-comparison .plot-heading .section-tag { display: none; }
+  .split-comparison:not(.multiple-charts) .sample-values {
+    grid-template-columns: repeat(auto-fit, minmax(78px, 1fr)); gap: .2rem .4rem;
+  }
+}
+@media (min-width: 1024px) and (min-height: 700px) and (max-height: 820px) {
+  /* The extra weighting controls fit without reducing parameter font sizes. */
+  .sidebar fieldset { margin-top: .2rem; padding-top: .15rem; }
+  .sidebar .control { min-height: 23px; margin-bottom: .05rem; }
+  .sidebar .control input[type="number"], .sidebar .select-row select,
+  .sidebar .weight-row input[type="number"], .sidebar .weight-row select {
+    line-height: 1.15; padding-block: .12rem;
+  }
+}
+@media (min-width: 1024px) and (min-height: 821px) {
+  .sidebar fieldset { margin-top: .25rem; padding-top: .15rem; }
+  .sidebar .control { min-height: 24px; margin-bottom: .1rem; }
+  .sidebar .control input[type="number"], .sidebar .select-row select,
+  .sidebar .weight-row input[type="number"], .sidebar .weight-row select {
+    line-height: 1.2; padding-block: .15rem;
+  }
+}

@@ -52,7 +52,8 @@ pub struct Settings {
     pub ff_damping: f64,
     pub disturbance: f64,
     pub anti_windup: bool,
-    pub derivative_on_measurement: bool,
+    pub beta: f64,
+    pub gamma: f64,
 }
 
 impl Default for Settings {
@@ -84,7 +85,8 @@ impl Default for Settings {
             ff_damping: 0.3,
             disturbance: 0.0,
             anti_windup: true,
-            derivative_on_measurement: true,
+            beta: 1.0,
+            gamma: 0.0,
         }
     }
 }
@@ -118,6 +120,8 @@ impl Settings {
             (self.ki, 0.0, 20.0),
             (self.kd, 0.0, 5.0),
             (self.tau_d, 0.0, 1.0),
+            (self.beta, 0.0, 1.0),
+            (self.gamma, 0.0, 1.0),
             (self.target, -5.0, 5.0),
             (self.max_velocity, 0.1, 5.0),
             (self.max_acceleration, 0.1, 10.0),
@@ -215,13 +219,9 @@ pub fn simulate_response(settings: Settings) -> Result<Vec<f64>, &'static str> {
             kp: settings.kp,
             ki: settings.ki,
             kd: settings.kd,
-            gamma: if settings.derivative_on_measurement {
-                0.0
-            } else {
-                1.0
-            },
+            beta: settings.beta,
+            gamma: settings.gamma,
             tau_d: settings.tau_d,
-            ..PidConfig::default()
         },
         output_bounds: Range::new(-settings.output_limit, settings.output_limit)
             .map_err(|_| "Invalid output limit")?,
@@ -405,6 +405,59 @@ mod tests {
             assert_eq!(
                 &data[(STEPS - 1) * ROW_SIZE + 3..STEPS * ROW_SIZE],
                 &data[STEPS * ROW_SIZE + 3..]
+            );
+        }
+    }
+
+    #[test]
+    fn setpoint_weights_match_two_degree_of_freedom_recurrences() {
+        for (beta, gamma) in [(1.0, 1.0), (1.0, 0.0), (0.0, 0.0), (0.0, 1.0), (0.4, 0.6)] {
+            for profile_enabled in [false, true] {
+                let settings = Settings {
+                    beta,
+                    gamma,
+                    profile_enabled,
+                    return_to_zero: !profile_enabled,
+                    output_limit: 20.0,
+                    anti_windup: false,
+                    ..Settings::default()
+                };
+                let data = simulate_response(settings).unwrap();
+                let (mut prev_r, mut prev_y, mut i, mut d) = (0.0, 0.0, 0.0, 0.0);
+                for row in data.chunks_exact(ROW_SIZE).take(STEPS) {
+                    let (r, y) = (row[1], row[2]);
+                    let p = settings.kp * (beta * r - y);
+                    i += settings.ki * (r - y) * DT;
+                    d = (settings.tau_d * d + gamma * (r - prev_r) - (y - prev_y))
+                        / (settings.tau_d + DT);
+                    assert!((row[7] - p).abs() < 1e-12);
+                    assert!((row[8] - i).abs() < 1e-12);
+                    assert!((row[9] - settings.kd * d).abs() < 1e-12);
+                    assert_eq!(row[3], row[10].clamp(row[11], row[12]));
+                    prev_r = r;
+                    prev_y = y;
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn setpoint_weighting_does_not_change_zero_reference_disturbance_response() {
+        let settings = Settings {
+            target: 0.0,
+            disturbance: 1.0,
+            ..Settings::default()
+        };
+        let baseline = simulate_response(settings).unwrap();
+        for (beta, gamma) in [(1.0, 1.0), (0.0, 0.0), (0.0, 1.0), (0.4, 0.6)] {
+            assert_eq!(
+                baseline,
+                simulate_response(Settings {
+                    beta,
+                    gamma,
+                    ..settings
+                })
+                .unwrap()
             );
         }
     }
@@ -870,6 +923,14 @@ mod tests {
         for settings in [
             Settings {
                 kp: f64::NAN,
+                ..Settings::default()
+            },
+            Settings {
+                beta: f64::NAN,
+                ..Settings::default()
+            },
+            Settings {
+                gamma: 1.1,
                 ..Settings::default()
             },
             Settings {
