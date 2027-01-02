@@ -1,27 +1,7 @@
 import init, { PlantModel, Settings, simulate } from "./pkg/pidstack_playground.js";
+import { fields, encodeExperiment, decodeExperiment, lessonExperiment } from "./experiment.js";
 
 const ROW_SIZE = 13;
-const fields = [
-  ["kp", "Proportional gain (Kp)", 0, 20, 0.1, "gains"],
-  ["ki", "Integral gain (Ki)", 0, 20, 0.1, "gains"],
-  ["kd", "Derivative gain (Kd)", 0, 5, 0.05, "gains"],
-  ["tau_d", "Derivative filter τd (s)", 0, 1, 0.01, "gains"],
-  ["target", "Goal position", -5, 5, 0.1, "reference-settings"],
-  ["max_velocity", "Max velocity (units/s)", 0.1, 5, 0.1, "reference-settings"],
-  ["max_acceleration", "Max acceleration (units/s²)", 0.1, 10, 0.1, "reference-settings"],
-  ["output_limit", "Output limit ±", 0.05, 20, 0.05, "limits"],
-  ["plant_gain", "Plant static gain G", 0.25, 4, 0.05, "plant"],
-  ["plant_tau", "Plant time constant τ (s)", 0.05, 5, 0.05, "plant"],
-  ["plant_omega", "Natural frequency ωₙ (rad/s)", 0.25, 12, 0.25, "plant"],
-  ["plant_damping", "Damping ratio ζ", 0, 2, 0.05, "plant"],
-  ["disturbance", "Plant input disturbance", -5, 5, 0.1, "plant"],
-  ["ff_gain", "Nominal gain Ĝ", 0.25, 4, 0.05, "ff-model-settings"],
-  ["ff_tau", "Nominal time constant τ̂ (s)", 0.05, 5, 0.05, "ff-model-settings"],
-  ["ff_omega", "Nominal frequency ω̂ₙ (rad/s)", 0.25, 12, 0.25, "ff-model-settings"],
-  ["ff_damping", "Nominal damping ζ̂", 0, 2, 0.05, "ff-model-settings"],
-  ["rise_rate", "Max rise rate (units/s)", 0, 20, 0.1, "slew-settings"],
-  ["fall_rate", "Max fall rate (units/s)", 0, 20, 0.1, "slew-settings"],
-];
 const form = document.querySelector("#settings");
 const error = document.querySelector("#error");
 const parametersToggle = document.querySelector("#parameters-toggle");
@@ -40,6 +20,8 @@ narrowLayout.addEventListener("change", syncParametersLayout);
 parametersToggle.addEventListener("click", () => setParametersExpanded(form.hidden));
 const status = document.querySelector("#status");
 const reset = document.querySelector("#reset");
+const share = document.querySelector("#share");
+const linkError = document.querySelector("#link-error");
 const plantModel = document.querySelector("#plant_model");
 const referenceMode = document.querySelector("#reference_mode");
 const controls = new Map();
@@ -371,6 +353,81 @@ for (const svg of document.querySelectorAll(".plot svg")) {
 }
 sampleTime.addEventListener("input", () => inspectSample(sampleTime.valueAsNumber));
 
+function snapshot(settings) {
+  return {
+    ...Object.fromEntries(fields.map(([key]) => [key, settings[key]])),
+    beta: settings.beta, gamma: settings.gamma, anti_windup: settings.anti_windup,
+    feedforward_enabled: settings.feedforward_enabled, separate_ff_model: settings.separate_ff_model,
+    output_slew_enabled: settings.output_slew_enabled,
+    plant: settings.plant_model === PlantModel.SecondOrder ? "second-order" : "first-order",
+    reference: settings.profile_enabled ? "profile" : settings.return_to_zero ? "return" : "step",
+  };
+}
+
+function simulateConfig(config) {
+  const settings = new Settings();
+  try {
+    for (const [key] of fields) settings[key] = config[key];
+    for (const key of ["beta", "gamma", "anti_windup", "feedforward_enabled", "separate_ff_model", "output_slew_enabled"]) {
+      settings[key] = config[key];
+    }
+    settings.plant_model = config.plant === "second-order" ? PlantModel.SecondOrder : PlantModel.FirstOrder;
+    settings.profile_enabled = config.reference === "profile";
+    settings.return_to_zero = config.reference === "return";
+    return runDetails(settings, simulate(settings));
+  } finally { settings.free(); }
+}
+
+function applyConfig(config) {
+  for (const [key, { number, slider }] of controls) number.value = slider.value = config[key];
+  beta.value = config.beta;
+  gamma.value = config.gamma;
+  antiWindup.value = config.anti_windup ? "partial" : "none";
+  feedforward.checked = config.feedforward_enabled;
+  separateFf.checked = config.separate_ff_model;
+  outputSlew.checked = config.output_slew_enabled;
+  plantModel.value = config.plant;
+  referenceMode.value = config.reference;
+}
+
+function restoreExperiment() {
+  linkError.hidden = true;
+  if (!location.hash.startsWith("#experiment=") && !location.hash.startsWith("#demo=")) return;
+  try {
+    const experiment = location.hash.startsWith("#demo=") ? lessonExperiment(location.hash) : decodeExperiment(location.hash);
+    // Validate and simulate both configurations before changing any UI state.
+    simulateConfig(experiment.current);
+    const pinned = experiment.pinned ? simulateConfig(experiment.pinned) : null;
+    applyConfig(experiment.current);
+    pinnedRun = pinned;
+    splitComparison = experiment.split;
+    showTerms.checked = experiment.terms;
+    sampleTime.value = experiment.sample;
+    render();
+  } catch {
+    linkError.textContent = "Could not open this experiment link. Current settings are unchanged.";
+    linkError.hidden = false;
+  }
+}
+
+async function copyExperimentLink() {
+  if (!currentRun || share.disabled) return;
+  const experiment = {
+    v: 1, current: currentRun.config, pinned: pinnedRun?.config ?? null,
+    split: splitComparison, terms: showTerms.checked, sample: sampleTime.valueAsNumber,
+  };
+  const url = new URL(location.href);
+  url.hash = encodeExperiment(experiment);
+  try {
+    await navigator.clipboard.writeText(url.href);
+    share.textContent = "Copied!";
+    setTimeout(() => { share.textContent = "Copy link"; }, 1500);
+  } catch {
+    // Clipboard access may be unavailable on an insecure or restricted origin.
+    window.prompt("Copy experiment link:", url.href);
+  }
+}
+
 function runDetails(settings, data) {
   const target = settings.target;
   const limit = settings.output_limit;
@@ -409,7 +466,7 @@ function runDetails(settings, data) {
   }
   const steps = data.length / ROW_SIZE - 1;
   return {
-    data, summary, target, limit, disturbance: settings.disturbance,
+    data, config: snapshot(settings), summary, target, limit, disturbance: settings.disturbance,
     profile: settings.profile_enabled, feedforward: settings.feedforward_enabled,
     stepReturn: settings.return_to_zero, referenceKey: JSON.stringify(reference),
     scenarioKey: JSON.stringify([reference, plant, settings.disturbance]),
@@ -450,7 +507,7 @@ function updateComparison() {
     document.querySelector("#ff-legend").hidden = !currentRun.feedforward && !pinnedRun.feedforward;
   }
   for (const item of document.querySelectorAll(".pinned-sample")) item.hidden = !active;
-  pinRun.disabled = false;
+  pinRun.disabled = share.disabled = false;
   pinRun.textContent = active ? "Re-pin" : "Pin current run";
   pinRun.title = active ? "Replace the pinned run with the current run" : "Pin the current valid run";
   clearRun.disabled = !active;
@@ -508,7 +565,7 @@ function render() {
   for (const element of document.querySelectorAll(".terms-legend, .term-sample")) element.hidden = !showTerms.checked;
   pidForm.value = pidFormKey(beta.valueAsNumber, gamma.valueAsNumber);
   if (!form.checkValidity()) {
-    pinRun.disabled = clearRun.disabled = splitRun.disabled = true;
+    pinRun.disabled = clearRun.disabled = splitRun.disabled = share.disabled = true;
     error.textContent = "Enter values within the displayed ranges.";
     error.hidden = false;
     return;
@@ -567,7 +624,7 @@ function render() {
     document.querySelector("#saturation").textContent = `${currentRun.saturation.toFixed(1)}%`;
     error.hidden = true;
   } catch (exception) {
-    pinRun.disabled = clearRun.disabled = splitRun.disabled = true;
+    pinRun.disabled = clearRun.disabled = splitRun.disabled = share.disabled = true;
     error.textContent = String(exception);
     error.hidden = false;
   } finally { settings.free(); }
@@ -578,6 +635,9 @@ try {
   await init();
   defaults();
   render();
+  restoreExperiment();
+  share.addEventListener("click", copyExperimentLink);
+  window.addEventListener("hashchange", restoreExperiment);
   form.addEventListener("input", render);
   showTerms.addEventListener("change", render);
   window.addEventListener("resize", render);
