@@ -578,6 +578,60 @@ test("browser loads the Wasm, updates charts, validates values, and resets", asy
       const source = name === "LICENSE" ? new URL("../LICENSE", import.meta.url) : new URL(`../licenses/${name}`, import.meta.url);
       assert.deepEqual(await result.body(), await readFile(source));
     }
+    // Direct lesson links must initialize a fresh page and both real Wasm runs.
+    const prefix = `http://127.0.0.1:${server.address().port}/pidstack-playground/`;
+    await page.goto(prefix + "#demo=windup");
+    await page.waitForFunction(() => document.querySelector("#sample-label").textContent === "5.00 s");
+    assert.equal(await page.locator("#anti_windup").inputValue(), "partial");
+    assert.equal(await page.locator("#sample-pinned-command").textContent(), "1.000");
+    assert.ok(Number(await page.locator("#sample-command").textContent()) < 0);
+    assert.equal(await page.locator("#split-run").getAttribute("aria-pressed"), "true");
+    assert.ok(await page.locator("#show-terms").isChecked());
+
+    await page.goto(prefix + "#demo=setpoint-weights");
+    await page.waitForFunction(() => document.querySelector("#sample-label").textContent === "0.00 s");
+    assert.equal(await page.locator("#pid_form").inputValue(), "pi-d");
+    assert.match(await page.locator("#pinned-metrics").textContent(), /Form: PID → PI-D/);
+    assert.equal(await page.locator("#sample-d").textContent(), "0.000");
+    // A custom experiment retains distinct actual/nominal plants, weights,
+    // profile, limits, disturbance, pinned data and the selected sample.
+    await page.locator("#plant_model").selectOption("second-order");
+    await page.locator("#reference_mode").selectOption("profile");
+    await page.locator("#beta").fill("0.4");
+    await page.locator("#gamma").fill("0.6");
+    await page.locator("#feedforward_enabled").check();
+    await page.locator("#separate_ff_model").check();
+    await page.locator("#ff_omega").fill("3");
+    await page.locator("#output_slew_enabled").check();
+    await page.locator("#rise_rate").fill("3.5");
+    await page.locator("#sample-time").press("End");
+    const state = async p => p.evaluate(() => ({
+      values: [...document.querySelectorAll("#settings input[type=number]:enabled, #settings select:enabled")]
+        .map(el => [el.id, el.value]),
+      flags: [...document.querySelectorAll("#settings input[type=checkbox], #show-terms")].map(el => [el.id, el.checked]),
+      labels: ["#sample-label", "#pinned-settings", "#pinned-metrics", "#tracking-rmse", "#sample-command", "#sample-pinned-command"]
+        .map(id => document.querySelector(id).textContent),
+      curves: [...document.querySelectorAll(".chart-stage path[class^=series-]")].map(el => el.getAttribute("d")),
+    }));
+    const originalState = await state(page);
+    await page.context().grantPermissions(["clipboard-read", "clipboard-write"], { origin: new URL(prefix).origin });
+    await page.locator("#share").click();
+    await page.waitForFunction(() => document.querySelector("#share").textContent === "Copied!");
+    const sharedURL = await page.evaluate(() => navigator.clipboard.readText());
+    assert.ok(sharedURL.startsWith(prefix + "#experiment="));
+    const fresh = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+    fresh.on("pageerror", error => errors.push(error.message));
+    await fresh.goto(sharedURL);
+    await fresh.locator("#status[data-ready=true]").waitFor({ state: "attached" });
+    assert.deepEqual(await state(fresh), originalState);
+    assert.equal(await fresh.locator("#split-run").getAttribute("aria-pressed"), "true");
+    assert.ok(!(await fresh.locator("#link-error").isVisible()));
+    await fresh.goto(prefix + "#experiment=%");
+    await fresh.locator("#link-error").waitFor({ state: "visible" });
+    assert.deepEqual(await state(fresh), originalState);
+    await fresh.locator("#kp").fill("99");
+    assert.ok(await fresh.locator("#share").isDisabled());
+    await fresh.close();
     assert.deepEqual(errors, []);
   } finally {
     if (browser) await browser.close();

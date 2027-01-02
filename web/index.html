@@ -38,9 +38,11 @@
           <div><p class="section-tag">CONTROL SETUP</p><h2>Parameters</h2></div>
           <div class="parameter-actions">
             <button type="button" id="parameters-toggle" aria-controls="settings" aria-expanded="true" hidden>Hide</button>
+            <button type="button" id="share" title="Copy a link to the current experiment and pinned comparison" disabled>Copy link</button>
             <button type="button" id="reset" disabled>Reset all</button>
           </div>
         </div>
+        <p class="error" id="link-error" role="alert" hidden></p>
         <form id="settings">
           <fieldset id="pane-controller">
             <legend>Controller</legend>

@@ -20,6 +20,7 @@
 - Immediate step-response and command plots with tracking RMSE, final error, overshoot and saturation metrics, synchronized sample inspection, and P/PI/PID gain presets.
 - Inspect the actual P/I/D/FF contributions, unclamped command and applied command.
 - Pin a run to overlay or compare its response and command side by side, inspect paired samples, and compare tracking RMSE.
+- Share an experiment by URL, including a pinned run, chart view and selected sample.
 - Responsive control workspace with system, light and dark themes.
 - Static HTML, CSS and JavaScript; no frontend framework or backend service.
 
@@ -47,9 +48,20 @@ With model-based feedforward enabled, the direct step uses only the static term 
 
 With output slew enabled, the actual Rust Controller limits the total command by separate nonnegative rise and fall magnitudes per second, together with the amplitude limits and anti-windup. The previous command starts at zero. The extra command-rate plot and sample inspector show the signed finite difference of the adopted command, including the first update relative to zero. The final sample repeats the last interval rate rather than inventing another controller update. Zero rates hold the command in that direction.
 
-Use **Pin current run** to keep an in-memory copy of the current valid response and command. Changing settings overlays the new run without recomputing the pinned data. The pinned settings and sample values remain available; RMSE differences are shown only for the same reference, actual plant and input disturbance. In the default overlay, the current command bounds are displayed, not the pinned bounds. Select **Side by side** to see separate response and control charts on identical time and value scales, with each run’s own reference, feedforward, limits and disturbance. The sample cursor stays synchronized; on small screens the paired charts stack vertically. The optional motion profile and command-rate plots still show the current run. Select **Side by side** again to return to the overlay. Pin again to replace it; **Clear**, **Reset all**, or a page reload removes the pinned run.
+Use **Pin current run** to keep an in-memory copy of the current valid response and command. Changing settings overlays the new run without recomputing the pinned data. The pinned settings and sample values remain available; RMSE differences are shown only for the same reference, actual plant and input disturbance. In the default overlay, the current command bounds are displayed, not the pinned bounds. Select **Side by side** to see separate response and control charts on identical time and value scales, with each run’s own reference, feedforward, limits and disturbance. The sample cursor stays synchronized; on small screens the paired charts stack vertically. The optional motion profile and command-rate plots still show the current run. Select **Side by side** again to return to the overlay. Pin again to replace it; **Clear** or **Reset all** removes the pinned run. Reloading a shared link restores its pinned run; an ordinary reload without a shared link starts fresh.
 
 Use **Windup demo** to replace the current settings and pinned run, and compare the same PI controller with and without anti-windup. The direct reference is 2 for the first five seconds and then returns to zero, with a first-order plant (unit gain and 1 s time constant) and command limit ±1. The unreachable initial goal saturates the command; the pinned run (anti-windup off) accumulates integral error while the current run uses partial integration. The controller state is preserved across the falling step. Change the gains or limits to explore when they differ. You can also select **Step and return (5 s)** independently of the demo. The final error uses the final goal of zero; single-target overshoot is not reported for this mode.
+
+## Share experiments
+
+Use **Copy link** in Parameters to copy the current valid simulation, including its pinned comparison (if any), side-by-side view, contributions and sample cursor. Opening the link in a fresh browser recreates both simulations from their inputs. The URL fragment contains a versioned, complete snapshot of the effective simulation settings; no account, upload or server storage is required. Inactive inputs use the simulation defaults, and the browser theme is not shared. Editing a run does not change the original link. To share the modified run, copy a new link.
+
+For articles and teaching materials, these stable lesson links open the complete comparisons directly:
+
+- [Integrator windup and anti-windup](https://teruyamato0731.github.io/pidstack-playground/#demo=windup) (PI, pinned anti-windup off versus current partial integration, contributions, cursor at 5 s).
+- [Derivative kick and setpoint weighting](https://teruyamato0731.github.io/pidstack-playground/#demo=setpoint-weights) (pinned PID versus current PI-D, contributions, cursor at 0 s; try I-PD next).
+
+Shared links encode parameters, not recorded samples or an archived simulator build. Future simulator changes may affect results; versioned link formats and named lesson inputs should remain compatible. Unknown or malformed snapshots are rejected without changing the current settings.
 
 ## Run locally
 
